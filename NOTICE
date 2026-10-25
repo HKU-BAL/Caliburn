@@ -1,0 +1,15 @@
+Caliburn
+Copyright (c) 2026 The University of Hong Kong, Department of Computer Science
+
+This project is licensed under the BSD 3-Clause License. See the LICENSE file.
+
+Third-party components
+----------------------
+
+tools/rs8/reedsolo.go is a Go port of the Python reedsolo library v1.7.0
+by Tomer Filiba and Stephen Larroque:
+
+https://github.com/tomerfiliba/reedsolomon
+
+That library is available under your choice of the Unlicense or the
+MIT No Attribution License (MIT-0).

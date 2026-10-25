@@ -1,0 +1,47 @@
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+/caliburn
+/examples/caliburn
+
+# Test binary, built with `go test -c`
+*.test
+
+# Code coverage profiles and other test artifacts
+*.out
+coverage.*
+*.coverprofile
+profile.cov
+
+# Dependency directories (remove the comment below to include it)
+# vendor/
+
+# Go workspace file
+go.work
+go.work.sum
+
+# env file
+.env
+
+# Local shell scripts (not published)
+*.sh
+
+# Python bytecode cache
+__pycache__/
+*.py[cod]
+
+# Generated random inputs in files/
+/files/*
+!/files/generate_random_file.py
+!/files/The Ugly Duckling.txt
+
+# Encoder, decoder, and simulation output
+output/
+Outcome/
+
+# Editor/IDE
+# .idea/
+# .vscode/
