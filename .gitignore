@@ -36,7 +36,6 @@ __pycache__/
 # Generated random inputs in files/
 /files/*
 !/files/generate_random_file.py
-!/files/The Ugly Duckling.txt
 
 # Encoder, decoder, and simulation output
 output/

@@ -58,7 +58,7 @@ Run the commands below from `examples`. The program writes to `../output` relati
 
 ## Quick start
 
-Use the Python 3 script to generate a random input file. Enter the desired size in bytes or with a unit suffix such as `KB`, `MB`, or `GB`.
+Use the Python 3 script to generate a random input file. Enter the desired size in bytes or with a unit suffix such as `KB`, `MB`, or `GB`. You can also pass an existing file to `Encode` with `-filepath`.
 
 ```bash
 read -r -p "Random file size: " file_size
@@ -74,7 +74,7 @@ cmp ../files/random.bin ../output/ReconstructedFile
 
 `cmp` exits silently when the reconstructed file matches the input.
 
-`Encode` requires `-preset`. Later actions read `../output/DecodeMeta` and do not take a preset on the command line.
+`Encode` requires `-preset` and `-filepath`. Later actions load the preset from `../output/DecodeMeta`.
 
 `go run .` from `examples` is equivalent to the built `./caliburn` binary.
 
@@ -97,12 +97,14 @@ The `1KB`, `4KB`, `16KB`, and `64KB` presets are test-only variants that use the
 
 - `-action` selects a step. `Encode` converts a file to DNA strands, `AddNoise` simulates read errors and strand loss, `Decode` recovers blocks, `Analysis` reports recovery statistics, and `Reconstruction` writes the recovered file. The default action is `Encode`.
 - `-preset` selects the built-in defaults for `Encode`. Run `./caliburn -preset list` to see the available presets and their current values.
-- `-filepath` specifies the file to encode.
+- `-filepath` specifies the path to an existing input file for `Encode`.
 - `-threads` sets the worker limit for `Encode`, `AddNoise`, and `Decode`. Every decode round uses the same limit. The default is `1`.
 - `-sub` sets the substitution rate for `AddNoise`. The default is `0.048` (4.8%).
 - `-ins` and `-del` set the insertion and deletion rates for `AddNoise`. Both default to `0.001` (0.1%).
 - `-loss` sets the probability that `AddNoise` drops a strand. The default is `0`.
-- `-noise_mode` selects the error model. `per-seq-random` (default) uses bounded error counts per strand. `random` samples errors at individual positions.
+- `-noise_mode` selects the error profile.
+  - `overall-random` (default) distributes errors randomly across the archive. Individual sequences can accumulate different numbers of errors.
+  - `per-seq-random` targets the same number of errors for equal-length sequences and places them at randomly selected positions. Fractional target counts are rounded up or down for each sequence.
 - `-save_each_round` saves blocks and decode progress after each round in Normal mode.
 - `-suppseq` is a deprecated compatibility flag. Set `Suppseq` in the preset to choose the number of Reed–Solomon parity strands per package.
 

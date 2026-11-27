@@ -52,10 +52,10 @@ func main() {
 	Insrate_ := flag.Float64("ins", 0.001, "Insertion Error Rate")
 	Delrate_ := flag.Float64("del", 0.001, "Deletion Error Rate")
 	Action_ := flag.String("action", "Encode", "Encode, AddNoise, Decode, Analysis or Reconstruction")
-	FilePath_ := flag.String("filepath", "../files/The Ugly Duckling", "File to be encoded")
+	FilePath_ := flag.String("filepath", "", "Input file path (required for Encode)")
 	threads_ := flag.Int("threads", 1, "Parallel workers (default-mode Encode/AddNoise: one part each; Decode: per consensus)")
 	Loss_ := flag.Float64("loss", 0, "Proportion of loss sequences")
-	noiseMode_ := flag.String("noise_mode", "per-seq-random", "AddNoise mode: per-seq-random|random (default: per-seq-random)")
+	noiseMode_ := flag.String("noise_mode", tools.DefaultNoiseMode, "AddNoise error profile. overall-random distributes errors across the archive. per-seq-random applies the target error rate to each sequence.")
 	suppseq_ := flag.Int("suppseq", 0, "Deprecated: Suppseq must come from preset (non-zero is rejected)")
 	saveEachRound_ := flag.Bool("save_each_round", false, "Decode only: persist blocks/meta after each round (default false)")
 
@@ -88,6 +88,10 @@ func main() {
 			fmt.Printf("Unknown preset %q. Use -preset list to see available presets.\n", *preset_)
 			return
 		}
+		if filePath == "" {
+			fmt.Println("Encode requires -filepath. Pass the path to an existing input file.")
+			return
+		}
 		presetName = p.Name
 		seqlen = p.Length
 		density = p.RawDensity
@@ -98,13 +102,20 @@ func main() {
 			fmt.Printf("CompileParams: %v\n", err)
 			return
 		}
-		if fi, statErr := os.Stat(filePath); statErr == nil {
-			dataStrands, totalStrands = tools.StrandCountsForEncode(int(fi.Size()), &params)
-		}
 		if *suppseq_ > 0 {
 			fmt.Println("Encode no longer accepts -suppseq override; set Suppseq in preset.")
 			return
 		}
+		fi, err := os.Stat(filePath)
+		if err != nil {
+			fmt.Printf("stat input file: %v\n", err)
+			return
+		}
+		if fi.IsDir() {
+			fmt.Printf("Input path %q is a directory. Pass a file with -filepath.\n", filePath)
+			return
+		}
+		dataStrands, totalStrands = tools.StrandCountsForEncode(int(fi.Size()), &params)
 
 	case "AddNoise":
 		dataPath = defaultDataPath
@@ -150,10 +161,10 @@ func main() {
 	loss := *Loss_
 	noiseMode := strings.TrimSpace(strings.ToLower(*noiseMode_))
 	if noiseMode == "" {
-		noiseMode = "per-seq-random"
+		noiseMode = tools.DefaultNoiseMode
 	}
-	if action == "AddNoise" && noiseMode != "per-seq-random" && noiseMode != "random" {
-		fmt.Printf("Unsupported AddNoise mode %q. Supported modes: per-seq-random, random\n", *noiseMode_)
+	if action == "AddNoise" && noiseMode != "per-seq-random" && noiseMode != "overall-random" {
+		fmt.Printf("Unsupported AddNoise mode %q. Supported modes: per-seq-random, overall-random\n", *noiseMode_)
 		return
 	}
 

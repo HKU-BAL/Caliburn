@@ -175,13 +175,13 @@ func AddNoiseWithMode(filepath string, Delrate, Insrate, ErrorRate, LossRate flo
 			func(seq string, seqID int, subrate, delrate, insrate, errrate float64) string {
 				return addErrorForSeqDeterministic(seq, seqID, subrate, delrate, insrate, errrate)
 			})
-	case "random":
-		addNoiseWithMutator(filepath, Delrate, Insrate, ErrorRate, LossRate, threads, "random",
+	case "overall-random":
+		addNoiseWithMutator(filepath, Delrate, Insrate, ErrorRate, LossRate, threads, "overall-random",
 			func(seq string, seqID int, subrate, delrate, insrate, errrate float64) string {
 				return addErrorForSeqPerPosRandom(seq, seqID, subrate, delrate, insrate)
 			})
 	default:
-		fmt.Printf("Unsupported AddNoise mode %q (supported: per-seq-random, random)\n", mode)
+		fmt.Printf("Unsupported AddNoise mode %q (supported: per-seq-random, overall-random)\n", mode)
 	}
 }
 

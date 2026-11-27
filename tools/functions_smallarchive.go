@@ -41,7 +41,7 @@ func Genfilename(dataDir string) (string, string) {
 func normalizeAddNoiseMode(mode string) string {
 	mode = strings.TrimSpace(strings.ToLower(mode))
 	if mode == "" {
-		return "per-seq-random"
+		return DefaultNoiseMode
 	}
 	return mode
 }
@@ -156,10 +156,10 @@ func AddNoiseSmallArchiveWithMode(filepath string, Delrate, Insrate, ErrorRate, 
 	switch normalizeAddNoiseMode(mode) {
 	case "per-seq-random":
 		addNoisePerSeqRandom(filepath, Delrate, Insrate, ErrorRate, LossRate, threads)
-	case "random":
-		addNoiseRandom(filepath, Delrate, Insrate, ErrorRate, LossRate, threads)
+	case "overall-random":
+		addNoiseOverallRandom(filepath, Delrate, Insrate, ErrorRate, LossRate, threads)
 	default:
-		fmt.Printf("Unsupported AddNoise mode %q (supported: per-seq-random, random)\n", mode)
+		fmt.Printf("Unsupported AddNoise mode %q (supported: per-seq-random, overall-random)\n", mode)
 	}
 }
 
@@ -199,7 +199,7 @@ func addNoisePerSeqRandom(filepath string, Delrate, Insrate, ErrorRate, LossRate
 	fmt.Println("============================================")
 }
 
-func addNoiseRandom(filepath string, Delrate, Insrate, ErrorRate, LossRate float64, threads int) {
+func addNoiseOverallRandom(filepath string, Delrate, Insrate, ErrorRate, LossRate float64, threads int) {
 	_ = EnsureOutputLayout(filepath)
 	Origin_Name, Error_Name := Genfilename(filepath)
 
@@ -224,7 +224,7 @@ func addNoiseRandom(filepath string, Delrate, Insrate, ErrorRate, LossRate float
 	GenFastaRaw(seqs, Error_Name)
 
 	fmt.Println("================ Add Noise =================")
-	fmt.Printf("  Mode:             random\n")
+	fmt.Printf("  Mode:             overall-random\n")
 	fmt.Printf("  Original seqs:    %d\n", totalOriginal)
 	fmt.Printf("  Lost seqs:        %d (%.2f%%)\n", lostCount, float64(lostCount)/float64(totalOriginal)*100)
 	fmt.Printf("  Remaining seqs:   %d\n", len(seqs))

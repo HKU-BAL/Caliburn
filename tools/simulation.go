@@ -31,6 +31,9 @@ import (
 	"sync"
 )
 
+// DefaultNoiseMode is the error profile used when no AddNoise mode is supplied.
+const DefaultNoiseMode = "overall-random"
+
 const (
 	seqLossSeedBase     = uint64(0xC0FFEE1234ABCDE0)
 	seqLossSeedMix      = uint64(0x0974006120100E08)
@@ -189,7 +192,7 @@ func bernoulliWithRate(r *rand.Rand, rate float64) bool {
 }
 
 // poissonCount samples a Poisson(lambda) random variable with Knuth's method.
-// It is used to allow multiple insertion events in one gap for random mode.
+// It allows multiple insertions in one gap in overall-random mode.
 func poissonCount(r *rand.Rand, lambda float64) int {
 	if lambda <= 0 {
 		return 0
@@ -204,7 +207,8 @@ func poissonCount(r *rand.Rand, lambda float64) int {
 	return k - 1
 }
 
-// addErrorForSeqPerPosRandom applies ins->sub->del by per-position Bernoulli draws.
+// addErrorForSeqPerPosRandom samples Poisson insertions at each gap, then
+// Bernoulli substitutions and deletions at each base.
 func addErrorForSeqPerPosRandom(seq string, seqID int, subrate, delrate, insrate float64) string {
 	buf := []rune(seq)
 	subR, insR, delR := errorRngsForSeq(seqID)
@@ -299,7 +303,7 @@ func AddErrorBoundedPerSeq(ori []string, indices []int, subrate, delrate, insrat
 	return res
 }
 
-// AddErrorRandom applies per-position Bernoulli errors to ori[indices[j]] using seqID=indices[j].
+// AddErrorRandom applies overall-random noise to ori[indices[j]] using seqID=indices[j].
 func AddErrorRandom(ori []string, indices []int, subrate, delrate, insrate float64, threads int) []string {
 	n := len(indices)
 	if n == 0 {
