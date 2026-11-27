@@ -38,7 +38,31 @@ const (
 	seqLossSeedBase     = uint64(0xC0FFEE1234ABCDE0)
 	seqLossSeedMix      = uint64(0x0974006120100E08)
 	addNoiseShuffleSeed = uint64(42)
+	sequenceSeedLimit   = uint64(1) << 62
 )
+
+// A zero seed keeps the original mapping from sequence IDs to noise draws.
+func sequenceNoiseSeedMask(seed uint64) uint64 {
+	if seed == 0 {
+		return 0
+	}
+	return splitMix64(seed) & (sequenceSeedLimit - 1)
+}
+
+type sequenceNoiseFunc func(seq string, seedKey uint64, subrate, delrate, insrate, errrate float64) string
+
+func noiseMutatorForMode(mode string) sequenceNoiseFunc {
+	switch mode {
+	case "per-seq-random":
+		return addErrorForSeqDeterministic
+	case "overall-random":
+		return func(seq string, seedKey uint64, subrate, delrate, insrate, _ float64) string {
+			return addErrorForSeqPerPosRandom(seq, seedKey, subrate, delrate, insrate)
+		}
+	default:
+		return nil
+	}
+}
 
 func splitMix64(x uint64) uint64 {
 	x += 0x9e3779b97f4a7c15
@@ -57,15 +81,19 @@ func fastRange64(v uint64, n int) int {
 
 // SeqKeepAfterLoss returns whether sequence seqID survives independent Bernoulli loss.
 func SeqKeepAfterLoss(seqID int, lossRate float64) bool {
+	return seqKeepAfterLoss(uint64(seqID), lossRate)
+}
+
+func seqKeepAfterLoss(seedKey uint64, lossRate float64) bool {
 	if lossRate <= 0 {
 		return true
 	}
-	seedBase := splitMix64(uint64(seqID) ^ seqLossSeedBase)
+	seedBase := splitMix64(seedKey ^ seqLossSeedBase)
 	lossThreshold := uint64(lossRate * float64(^uint64(0)))
 	return splitMix64(seedBase^seqLossSeedMix) > lossThreshold
 }
 
-func boundedPerSeqErrorCounts(seqLen int, seqID int, subrate, delrate, insrate, errrate float64) (sub, del, ins int) {
+func boundedPerSeqErrorCounts(seqLen int, seedKey uint64, subrate, delrate, insrate, errrate float64) (sub, del, ins int) {
 	if seqLen <= 0 || errrate <= 0 {
 		return 0, 0, 0
 	}
@@ -81,7 +109,7 @@ func boundedPerSeqErrorCounts(seqLen int, seqID int, subrate, delrate, insrate, 
 	totalFrac := eTotal - float64(totalOps)
 	if totalFrac > 0 {
 		threshold := uint64(totalFrac * float64(^uint64(0)))
-		if splitMix64(uint64(seqID)^0xABCD1234EF987650) <= threshold {
+		if splitMix64(seedKey^0xABCD1234EF987650) <= threshold {
 			totalOps++
 		}
 	}
@@ -113,7 +141,7 @@ func boundedPerSeqErrorCounts(seqLen int, seqID int, subrate, delrate, insrate, 
 				}
 				continue
 			}
-			r := float64(splitMix64(uint64(seqID)^uint64(step+1)*0x9e3779b97f4a7c15)) / float64(^uint64(0))
+			r := float64(splitMix64(seedKey^uint64(step+1)*0x9e3779b97f4a7c15)) / float64(^uint64(0))
 			t := r * wSum
 			if t < fracSub {
 				sub++
@@ -171,13 +199,13 @@ func boundedPerSeqErrorCounts(seqLen int, seqID int, subrate, delrate, insrate, 
 	return sub, del, ins
 }
 
-func addErrorForSeqDeterministic(seq string, seqID int, subrate, delrate, insrate, errrate float64) string {
+func addErrorForSeqDeterministic(seq string, seedKey uint64, subrate, delrate, insrate, errrate float64) string {
 	n := len(seq)
 	if n == 0 {
 		return seq
 	}
-	sub, del, ins := boundedPerSeqErrorCounts(n, seqID, subrate, delrate, insrate, errrate)
-	subR, insR, delR := errorRngsForSeq(seqID)
+	sub, del, ins := boundedPerSeqErrorCounts(n, seedKey, subrate, delrate, insrate, errrate)
+	subR, insR, delR := errorRngsForSeq(seedKey)
 	return addErrorWithFixNum(seq, sub, del, ins, subR, insR, delR)
 }
 
@@ -209,9 +237,9 @@ func poissonCount(r *rand.Rand, lambda float64) int {
 
 // addErrorForSeqPerPosRandom samples Poisson insertions at each gap, then
 // Bernoulli substitutions and deletions at each base.
-func addErrorForSeqPerPosRandom(seq string, seqID int, subrate, delrate, insrate float64) string {
+func addErrorForSeqPerPosRandom(seq string, seedKey uint64, subrate, delrate, insrate float64) string {
 	buf := []rune(seq)
-	subR, insR, delR := errorRngsForSeq(seqID)
+	subR, insR, delR := errorRngsForSeq(seedKey)
 
 	// Insertion: for each gap position (including tail), insert a Poisson(insrate) number
 	// of bases, so one gap can contribute consecutive insertions.
@@ -263,48 +291,19 @@ func addErrorForSeqPerPosRandom(seq string, seqID int, subrate, delrate, insrate
 
 // AddErrorBoundedPerSeq applies per-sequence bounded error counts to ori[indices[j]] using seqID=indices[j].
 func AddErrorBoundedPerSeq(ori []string, indices []int, subrate, delrate, insrate, errrate float64, threads int) []string {
-	n := len(indices)
-	if n == 0 {
-		return nil
-	}
-	if threads < 1 {
-		threads = 1
-	}
-
-	res := make([]string, n)
-	processOne := func(j int) {
-		seqID := indices[j]
-		res[j] = addErrorForSeqDeterministic(ori[seqID], seqID, subrate, delrate, insrate, errrate)
-	}
-
-	if threads <= 1 {
-		for j := 0; j < n; j++ {
-			processOne(j)
-		}
-		return res
-	}
-
-	if threads > n {
-		threads = n
-	}
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, threads)
-	for j := 0; j < n; j++ {
-		wg.Add(1)
-		j := j
-		sem <- struct{}{}
-		go func() {
-			defer wg.Done()
-			defer func() { <-sem }()
-			processOne(j)
-		}()
-	}
-	wg.Wait()
-	return res
+	return mutateSequences(ori, indices, threads, func(seq string, seqID int) string {
+		return addErrorForSeqDeterministic(seq, uint64(seqID), subrate, delrate, insrate, errrate)
+	})
 }
 
 // AddErrorRandom applies overall-random noise to ori[indices[j]] using seqID=indices[j].
 func AddErrorRandom(ori []string, indices []int, subrate, delrate, insrate float64, threads int) []string {
+	return mutateSequences(ori, indices, threads, func(seq string, seqID int) string {
+		return addErrorForSeqPerPosRandom(seq, uint64(seqID), subrate, delrate, insrate)
+	})
+}
+
+func mutateSequences(ori []string, indices []int, threads int, mutate func(seq string, seqID int) string) []string {
 	n := len(indices)
 	if n == 0 {
 		return nil
@@ -316,7 +315,7 @@ func AddErrorRandom(ori []string, indices []int, subrate, delrate, insrate float
 	res := make([]string, n)
 	processOne := func(j int) {
 		seqID := indices[j]
-		res[j] = addErrorForSeqPerPosRandom(ori[seqID], seqID, subrate, delrate, insrate)
+		res[j] = mutate(ori[seqID], seqID)
 	}
 
 	if threads <= 1 {
@@ -373,20 +372,18 @@ const (
 	streamTagIns uint64 = 2
 )
 
-func makeSeedForGlobalSeqID(streamTag uint64, globalSeqID int) int64 {
-	if globalSeqID < 0 || uint64(globalSeqID) >= (uint64(1)<<62) {
-		panic("globalSeqID out of [0, 2^62)")
+func makeSeedForSequence(streamTag, seedKey uint64) int64 {
+	if seedKey >= sequenceSeedLimit {
+		panic("sequence seed key out of [0, 2^62)")
 	}
-	return int64((streamTag << 62) | uint64(globalSeqID))
+	return int64((streamTag << 62) | seedKey)
 }
 
-// errorRngsForSeq returns independent sub/ins/del PRNGs for a global sequence ID.
-// IMPORTANT: globalSeqID must be the global row ID from Origin/AddNoise manifests,
-// never a package-local index and never an address lower-bits value.
-func errorRngsForSeq(globalSeqID int) (subR, insR, delR *rand.Rand) {
-	subSeed := makeSeedForGlobalSeqID(streamTagSub, globalSeqID)
-	insSeed := makeSeedForGlobalSeqID(streamTagIns, globalSeqID)
-	delSeed := makeSeedForGlobalSeqID(streamTagDel, globalSeqID)
+// errorRngsForSeq returns separate PRNGs keyed by the global row ID and noise seed.
+func errorRngsForSeq(seedKey uint64) (subR, insR, delR *rand.Rand) {
+	subSeed := makeSeedForSequence(streamTagSub, seedKey)
+	insSeed := makeSeedForSequence(streamTagIns, seedKey)
+	delSeed := makeSeedForSequence(streamTagDel, seedKey)
 	subR = rand.New(rand.NewSource(int64(subSeed)))
 	insR = rand.New(rand.NewSource(int64(insSeed)))
 	delR = rand.New(rand.NewSource(int64(delSeed)))

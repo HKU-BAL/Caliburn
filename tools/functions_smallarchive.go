@@ -153,53 +153,18 @@ func EncodeFileSmallArchive(inputfile string, outputpath string, params *Params,
 }
 
 func AddNoiseSmallArchiveWithMode(filepath string, Delrate, Insrate, ErrorRate, LossRate float64, threads int, mode string) {
-	switch normalizeAddNoiseMode(mode) {
-	case "per-seq-random":
-		addNoisePerSeqRandom(filepath, Delrate, Insrate, ErrorRate, LossRate, threads)
-	case "overall-random":
-		addNoiseOverallRandom(filepath, Delrate, Insrate, ErrorRate, LossRate, threads)
-	default:
+	AddNoiseSmallArchiveWithSeed(filepath, Delrate, Insrate, ErrorRate, LossRate, threads, mode, 0)
+}
+
+// AddNoiseSmallArchiveWithSeed applies the selected noise profile and strand loss to a single-file archive.
+func AddNoiseSmallArchiveWithSeed(filepath string, Delrate, Insrate, ErrorRate, LossRate float64, threads int, mode string, seed uint64) {
+	modeLabel := normalizeAddNoiseMode(mode)
+	mutator := noiseMutatorForMode(modeLabel)
+	if mutator == nil {
 		fmt.Printf("Unsupported AddNoise mode %q (supported: per-seq-random, overall-random)\n", mode)
-	}
-}
-
-func addNoisePerSeqRandom(filepath string, Delrate, Insrate, ErrorRate, LossRate float64, threads int) {
-	_ = EnsureOutputLayout(filepath)
-	Origin_Name, Error_Name := Genfilename(filepath)
-
-	ori_seqs := ReadFastaRaw(Origin_Name)
-	totalOriginal := len(ori_seqs)
-	Subrate := ErrorRate - Delrate - Insrate
-	if Subrate < 0 {
-		Subrate = 0
+		return
 	}
 
-	keptIdx := make([]int, 0, totalOriginal)
-	for i := 0; i < totalOriginal; i++ {
-		if SeqKeepAfterLoss(i, LossRate) {
-			keptIdx = append(keptIdx, i)
-		}
-	}
-	lostCount := totalOriginal - len(keptIdx)
-
-	seqs := AddErrorBoundedPerSeq(ori_seqs, keptIdx, Subrate, Delrate, Insrate, ErrorRate, threads)
-	seqs = DeterministicShuffleStrings(seqs, addNoiseShuffleSeed)
-
-	GenFastaRaw(seqs, Error_Name)
-
-	fmt.Println("================ Add Noise =================")
-	fmt.Printf("  Mode:             per-seq-random\n")
-	fmt.Printf("  Original seqs:    %d\n", totalOriginal)
-	fmt.Printf("  Lost seqs:        %d (%.2f%%)\n", lostCount, float64(lostCount)/float64(totalOriginal)*100)
-	fmt.Printf("  Remaining seqs:   %d\n", len(seqs))
-	fmt.Printf("  Threads:          %d\n", threads)
-	fmt.Printf("  Error rates:      sub=%.2f%% ins=%.2f%% del=%.2f%% (total=%.2f%%)\n",
-		Subrate*100, Insrate*100, Delrate*100, ErrorRate*100)
-	fmt.Printf("  Output:           %s\n", Error_Name)
-	fmt.Println("============================================")
-}
-
-func addNoiseOverallRandom(filepath string, Delrate, Insrate, ErrorRate, LossRate float64, threads int) {
 	_ = EnsureOutputLayout(filepath)
 	Origin_Name, Error_Name := Genfilename(filepath)
 
@@ -210,21 +175,24 @@ func addNoiseOverallRandom(filepath string, Delrate, Insrate, ErrorRate, LossRat
 		Subrate = 0
 	}
 
+	seedMask := sequenceNoiseSeedMask(seed)
 	keptIdx := make([]int, 0, totalOriginal)
 	for i := 0; i < totalOriginal; i++ {
-		if SeqKeepAfterLoss(i, LossRate) {
+		if seqKeepAfterLoss(uint64(i)^seedMask, LossRate) {
 			keptIdx = append(keptIdx, i)
 		}
 	}
 	lostCount := totalOriginal - len(keptIdx)
 
-	seqs := AddErrorRandom(oriSeqs, keptIdx, Subrate, Delrate, Insrate, threads)
+	seqs := mutateSequences(oriSeqs, keptIdx, threads, func(seq string, seqID int) string {
+		return mutator(seq, uint64(seqID)^seedMask, Subrate, Delrate, Insrate, ErrorRate)
+	})
 	seqs = DeterministicShuffleStrings(seqs, addNoiseShuffleSeed)
 
 	GenFastaRaw(seqs, Error_Name)
 
 	fmt.Println("================ Add Noise =================")
-	fmt.Printf("  Mode:             overall-random\n")
+	fmt.Printf("  Mode:             %s\n", modeLabel)
 	fmt.Printf("  Original seqs:    %d\n", totalOriginal)
 	fmt.Printf("  Lost seqs:        %d (%.2f%%)\n", lostCount, float64(lostCount)/float64(totalOriginal)*100)
 	fmt.Printf("  Remaining seqs:   %d\n", len(seqs))

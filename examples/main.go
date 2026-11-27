@@ -56,6 +56,7 @@ func main() {
 	threads_ := flag.Int("threads", 1, "Parallel workers (default-mode Encode/AddNoise: one part each; Decode: per consensus)")
 	Loss_ := flag.Float64("loss", 0, "Proportion of loss sequences")
 	noiseMode_ := flag.String("noise_mode", tools.DefaultNoiseMode, "AddNoise error profile. overall-random distributes errors across the archive. per-seq-random applies the target error rate to each sequence.")
+	noiseSeed := flag.Uint64("seed", 0, "Seed for AddNoise errors and strand loss")
 	suppseq_ := flag.Int("suppseq", 0, "Deprecated: Suppseq must come from preset (non-zero is rejected)")
 	saveEachRound_ := flag.Bool("save_each_round", false, "Decode only: persist blocks/meta after each round (default false)")
 
@@ -196,6 +197,7 @@ func main() {
 	}
 	if action == "AddNoise" {
 		fmt.Printf("  Noise Mode:      %s\n", noiseMode)
+		fmt.Printf("  Noise Seed:      %d\n", *noiseSeed)
 		fmt.Printf("  Substitution:    %.2f%%\n", sub*100)
 		fmt.Printf("  Insertion:       %.2f%%\n", ins*100)
 		fmt.Printf("  Deletion:        %.2f%%\n", del*100)
@@ -247,9 +249,9 @@ func main() {
 		}
 	} else if action == "AddNoise" {
 		if params.AddrHighBits > 0 {
-			tools.AddNoiseWithMode(dataPath, del, ins, err, loss, threads, noiseMode)
+			tools.AddNoiseWithSeed(dataPath, del, ins, err, loss, threads, noiseMode, *noiseSeed)
 		} else {
-			tools.AddNoiseSmallArchiveWithMode(dataPath, del, ins, err, loss, threads, noiseMode)
+			tools.AddNoiseSmallArchiveWithSeed(dataPath, del, ins, err, loss, threads, noiseMode, *noiseSeed)
 		}
 	} else if action == "Decode" {
 		if defaultMode {

@@ -105,6 +105,7 @@ The `1KB`, `4KB`, `16KB`, and `64KB` presets are test-only variants that use the
 - `-noise_mode` selects the error profile.
   - `overall-random` (default) distributes errors randomly across the archive. Individual sequences can accumulate different numbers of errors.
   - `per-seq-random` targets the same number of errors for equal-length sequences and places them at randomly selected positions. Fractional target counts are rounded up or down for each sequence.
+- `-seed` sets the nonnegative seed used by `AddNoise` to simulate errors and strand loss. The default, `0`, reproduces the original per-strand draws. To test another realization with the same input and error rates, run `./caliburn -action AddNoise -seed 1` before decoding.
 - `-save_each_round` saves blocks and decode progress after each round in Normal mode.
 - `-suppseq` is a deprecated compatibility flag. Set `Suppseq` in the preset to choose the number of Reed–Solomon parity strands per package.
 

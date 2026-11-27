@@ -169,20 +169,18 @@ func File2Bits(content string, params *Params) []int {
 }
 
 func AddNoiseWithMode(filepath string, Delrate, Insrate, ErrorRate, LossRate float64, threads int, mode string) {
-	switch normalizeAddNoiseMode(mode) {
-	case "per-seq-random":
-		addNoiseWithMutator(filepath, Delrate, Insrate, ErrorRate, LossRate, threads, "per-seq-random",
-			func(seq string, seqID int, subrate, delrate, insrate, errrate float64) string {
-				return addErrorForSeqDeterministic(seq, seqID, subrate, delrate, insrate, errrate)
-			})
-	case "overall-random":
-		addNoiseWithMutator(filepath, Delrate, Insrate, ErrorRate, LossRate, threads, "overall-random",
-			func(seq string, seqID int, subrate, delrate, insrate, errrate float64) string {
-				return addErrorForSeqPerPosRandom(seq, seqID, subrate, delrate, insrate)
-			})
-	default:
+	AddNoiseWithSeed(filepath, Delrate, Insrate, ErrorRate, LossRate, threads, mode, 0)
+}
+
+// AddNoiseWithSeed applies the selected noise profile and strand loss to a partitioned archive.
+func AddNoiseWithSeed(filepath string, Delrate, Insrate, ErrorRate, LossRate float64, threads int, mode string, seed uint64) {
+	modeLabel := normalizeAddNoiseMode(mode)
+	mutator := noiseMutatorForMode(modeLabel)
+	if mutator == nil {
 		fmt.Printf("Unsupported AddNoise mode %q (supported: per-seq-random, overall-random)\n", mode)
+		return
 	}
+	addNoiseWithMutator(filepath, Delrate, Insrate, ErrorRate, LossRate, threads, modeLabel, seed, mutator)
 }
 
 func addNoiseWithMutator(
@@ -190,7 +188,8 @@ func addNoiseWithMutator(
 	Delrate, Insrate, ErrorRate, LossRate float64,
 	threads int,
 	modeLabel string,
-	mutator func(seq string, seqID int, subrate, delrate, insrate, errrate float64) string,
+	seed uint64,
+	mutator sequenceNoiseFunc,
 ) {
 	Subrate := ErrorRate - Delrate - Insrate
 	if Subrate < 0 {
@@ -200,7 +199,7 @@ func addNoiseWithMutator(
 	originManifest, err := LoadSequencePartsManifest(OriginPartsManifestFile(filepath))
 	if err != nil {
 		// Fallback for a legacy single-file output layout.
-		AddNoiseSmallArchiveWithMode(filepath, Delrate, Insrate, ErrorRate, LossRate, threads, modeLabel)
+		AddNoiseSmallArchiveWithSeed(filepath, Delrate, Insrate, ErrorRate, LossRate, threads, modeLabel, seed)
 		return
 	}
 	partCount := len(originManifest.Parts)
@@ -237,6 +236,7 @@ func addNoiseWithMutator(
 
 	partOutputCounts := make([]int, partCount)
 	var totalInput, totalOutput atomic.Int64
+	seedMask := sequenceNoiseSeedMask(seed)
 
 	workerN := threads
 	if workerN > partCount {
@@ -258,12 +258,13 @@ func addNoiseWithMutator(
 				totalInput.Add(int64(len(seqs)))
 				for i := 0; i < len(seqs); i++ {
 					globalRow := sp.StartRow + i
-					if !SeqKeepAfterLoss(globalRow, LossRate) {
+					seedKey := uint64(globalRow) ^ seedMask
+					if !seqKeepAfterLoss(seedKey, LossRate) {
 						continue
 					}
 					seedBase := splitMix64(uint64(globalRow) ^ seqLossSeedBase)
 					targetPart := fastRange64(splitMix64(seedBase^0x55AA55AA), partCount)
-					mutated := mutator(seqs[i], globalRow, Subrate, Delrate, Insrate, ErrorRate)
+					mutated := mutator(seqs[i], seedKey, Subrate, Delrate, Insrate, ErrorRate)
 					destMu[targetPart].Lock()
 					_, _ = finalWriters[targetPart].WriteString(fmt.Sprintf(">index_Unknown_%d\n%s\n", globalRow, mutated))
 					partOutputCounts[targetPart]++
