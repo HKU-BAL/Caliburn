@@ -35,11 +35,10 @@ type ParamsPreset struct {
 	// RSCode selects the RS implementation.
 	RSCode string
 
-	DecodeWmax           []int
+	// DecodeHmax sets the hypothesis retention threshold for each decode round.
+	DecodeHmax           []int
 	DecodeEDmax          []int
 	DecodePenaltyBucketK []int
-	// DecodeThreads[i] caps workers for decode round i+1. Zero or a missing entry means no cap.
-	DecodeThreads []int
 
 	// DecodeFunction names the wordA_dedupB decoder variant (see tools.DecodeVariants).
 	// It is derived from the payload geometry when empty, and rejected by CompileParams when it
@@ -76,7 +75,7 @@ var PresetList = []ParamsPreset{
         Name: "L200D50", Length: 200, RawDensity: 0.56,
         RSCode:               "rs-14",
         Suppseq:              1755,
-        DecodeWmax:           []int{30, 100, 500, 2000, 10000},
+        DecodeHmax:           []int{30, 100, 500, 2000, 10000},
         DecodeEDmax:          []int{20, 20, 30, 40, 40},
         DecodePenaltyBucketK: []int{2, 3, 3, 3, 4},
         DecodeFunction:       "word3dedup3", // 112 data + 28 addr = 140 payload bits
@@ -92,30 +91,13 @@ var PresetList = []ParamsPreset{
         Name: "L110D29", Length: 110, RawDensity: 0.38,
         RSCode:               "rs-14",
         Suppseq:              4000,
-        DecodeWmax:           []int{100, 500, 2000, 10000, 50000, 200000, 1000000, 5000000},
+        DecodeHmax:           []int{100, 500, 2000, 10000, 50000, 200000, 1000000, 5000000},
         DecodeEDmax:          []int{20, 25, 25, 26, 26, 27, 27, 28},
         DecodePenaltyBucketK: []int{3, 3, 4, 5, 5, 5, 5, 5},
         DecodeFunction:       "word2dedup2", // 42 data + 30 addr = 72 payload bits
         AfterRoundRS:         []bool{true, true, true, true, true, true, true, true},
         RSthreshold:          []int{3500, 3500, 3500, 3500, 3500, 3500, 3500, 4000},
-        DecodeThreads:        []int{24, 24, 24, 24, 24, 24, 24, 16},
         AddrHighBits:         30, AddrLowBits: 0,
-        MaxIndel:       2,
-        PoW:            true,
-        KeepSuspicious: true,
-        Mode:           ModeNormal,
-    },
-    {
-        Name: "L100D17", Length: 100, RawDensity: 0.28,
-        RSCode:               "rs-14",
-        Suppseq:              6500,
-        DecodeWmax:           []int{100},
-        DecodeEDmax:          []int{15},
-        DecodePenaltyBucketK: []int{3},
-        DecodeFunction:       "word1dedup2",
-        AfterRoundRS:         []bool{true},
-        RSthreshold:          []int{6500},
-        AddrHighBits:         26, AddrLowBits: 0,
         MaxIndel:       2,
         PoW:            false,
         KeepSuspicious: false,
@@ -127,24 +109,29 @@ var PresetList = []ParamsPreset{
         Name: "L100D50SmallArchiveFor16KBLowIndel", Length: 100, RawDensity: 0.56,
         RSCode:               "rs-14",
         Suppseq:              274,
-        DecodeWmax:           []int{10000, 30000, 100000, 300000, 1000000, 3000000, 10000000, 30000000},
+        DecodeHmax:           []int{10000, 30000, 100000, 300000, 1000000, 3000000, 10000000, 30000000},
         DecodeEDmax:          []int{20, 25, 25, 26, 26, 27, 27, 28},
         DecodePenaltyBucketK: []int{3, 4, 4, 5, 5, 5, 5, 5},
         DecodeFunction:       "word1dedup2", // 56 payload bits, no addr bits
         AfterRoundRS:         []bool{true, true, true, true, true, true, true, true},
         RSthreshold:          []int{250, 250, 250, 250, 250, 250, 250, 274},
-        DecodeThreads:        []int{24, 24, 24, 24, 24, 24, 8, 3},
         AddrHighBits:         0, AddrLowBits: 12,
         MaxIndel:       1,
         PoW:            true,  
         KeepSuspicious: true,
         Mode:           ModeSmallArchive,
     },
+    // The 1KB, 4KB, 16KB, and 64KB presets are test-only variants of L110D29.
+    // They use the same encoding scheme as L110D29 for a fair comparison.
+    // With 1 KB = 1,000 bytes, the minimum address widths, including RS parity
+    // strands in the count, are 8, 10, 12, and 14 bits, respectively.
+    // Shortening the 30-bit address field to these widths would allow 56 data
+    // bits per strand (up from 42), increasing information density.
     {
         Name: "1KB", Length: 110, RawDensity: 0.38,
         RSCode:               "rs-14",
         Suppseq:              62,
-        DecodeWmax:           []int{100},
+        DecodeHmax:           []int{100},
         DecodeEDmax:          []int{20},
         DecodePenaltyBucketK: []int{3},
         DecodeFunction:       "word2dedup2", // 42 data + 30 addr = 72 payload bits
@@ -160,7 +147,7 @@ var PresetList = []ParamsPreset{
         Name: "4KB", Length: 110, RawDensity: 0.38,
         RSCode:               "rs-14",
         Suppseq:              246,
-        DecodeWmax:           []int{100},
+        DecodeHmax:           []int{100},
         DecodeEDmax:          []int{20},
         DecodePenaltyBucketK: []int{3},
         DecodeFunction:       "word2dedup2", // 42 data + 30 addr = 72 payload bits
@@ -176,7 +163,7 @@ var PresetList = []ParamsPreset{
         Name: "16KB", Length: 110, RawDensity: 0.38,
         RSCode:               "rs-14",
         Suppseq:              985,
-        DecodeWmax:           []int{100},
+        DecodeHmax:           []int{100},
         DecodeEDmax:          []int{20},
         DecodePenaltyBucketK: []int{3},
         DecodeFunction:       "word2dedup2", // 42 data + 30 addr = 72 payload bits
@@ -192,29 +179,13 @@ var PresetList = []ParamsPreset{
         Name: "64KB", Length: 110, RawDensity: 0.38,
         RSCode:               "rs-14",
         Suppseq:              3938,
-        DecodeWmax:           []int{100},
+        DecodeHmax:           []int{100},
         DecodeEDmax:          []int{20},
         DecodePenaltyBucketK: []int{3},
         DecodeFunction:       "word2dedup2", // 42 data + 30 addr = 72 payload bits
         AfterRoundRS:         []bool{true},
         RSthreshold:          []int{3938},
         AddrHighBits:         30, AddrLowBits: 0,
-        MaxIndel:       2,
-        PoW:            false,
-        KeepSuspicious: false,
-        Mode:           ModeNormal,
-    },
-    {
-        Name: "L100D17", Length: 100, RawDensity: 0.28,
-        RSCode:               "rs-14",
-        Suppseq:              6500,
-        DecodeWmax:           []int{100},
-        DecodeEDmax:          []int{15},
-        DecodePenaltyBucketK: []int{3},
-        DecodeFunction:       "word1dedup2",
-        AfterRoundRS:         []bool{true},
-        RSthreshold:          []int{6500},
-        AddrHighBits:         26, AddrLowBits: 0,
         MaxIndel:       2,
         PoW:            false,
         KeepSuspicious: false,
@@ -229,34 +200,6 @@ func LookupPreset(name string) (ParamsPreset, bool) {
 		}
 	}
 	return ParamsPreset{}, false
-}
-
-func mustLookupPreset(name string) ParamsPreset {
-	p, ok := LookupPreset(name)
-	if !ok {
-		panic(fmt.Sprintf("unknown preset %q", name))
-	}
-	return p
-}
-
-func GetDecodeWmax(presetName string) []int {
-	return mustLookupPreset(presetName).DecodeWmax
-}
-
-func GetDecodeEDmax(presetName string) []int {
-	return mustLookupPreset(presetName).DecodeEDmax
-}
-
-func GetDecodePenaltyBucketK(presetName string) []int {
-	return mustLookupPreset(presetName).DecodePenaltyBucketK
-}
-
-// GetAfterRoundRS returns whether to run after-round RS after each decode round (length = numRounds).
-// Uses Preset.AfterRoundRS when present; missing entries default to false for round 1
-// and true for subsequent rounds.
-func GetAfterRoundRS(presetName string, numRounds int) []bool {
-	p := mustLookupPreset(presetName)
-	return expandAfterRoundRSFromPreset(p.AfterRoundRS, numRounds)
 }
 
 func expandAfterRoundRSFromPreset(fromPreset []bool, numRounds int) []bool {
@@ -291,23 +234,6 @@ func ExpandRSThresholdSchedule(th []int, numRounds int) []int {
 	return out
 }
 
-// RSthresholdSchedule returns ExpandRSThresholdSchedule for the named preset's RSthreshold slice.
-func RSthresholdSchedule(presetName string, numRounds int) []int {
-	return ExpandRSThresholdSchedule(mustLookupPreset(presetName).RSthreshold, numRounds)
-}
-
-func GetDecodeFunction(presetName string) string {
-	return mustLookupPreset(presetName).DecodeFunction
-}
-
-func GetAddrHighBits(presetName string) int {
-	return mustLookupPreset(presetName).AddrHighBits
-}
-
-func GetAddrLowBits(presetName string) int {
-	return mustLookupPreset(presetName).AddrLowBits
-}
-
 func ListPresets() {
 	fmt.Println("Available presets:")
 	for _, p := range PresetList {
@@ -316,7 +242,7 @@ func ListPresets() {
 			rsCode = "<unset>"
 		}
 		suppseq := p.Suppseq
-		rounds := len(p.DecodeWmax)
+		rounds := len(p.DecodeHmax)
 		if !p.PoW && rounds > 1 {
 			rounds = 1
 		}

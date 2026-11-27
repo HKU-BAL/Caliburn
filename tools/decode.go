@@ -27,7 +27,6 @@
 package tools
 
 import (
-	"fmt"
 	"sync"
 	"sync/atomic"
 )
@@ -39,8 +38,6 @@ type IDtobeDecode struct {
 	params     *Params
 	sink       *blockPartAppender
 	suspicious *SuspiciousSet
-	// rowDecodedID[row] is the global address a read decoded to (-1 = not decoded); nil disables recording.
-	rowDecodedID []int32
 }
 
 func (set *IDtobeDecode) CollectsSuspicious() bool {
@@ -66,14 +63,6 @@ func (set *IDtobeDecode) SetRowDone(i int, v bool) {
 
 func (set *IDtobeDecode) RowCount() int {
 	return set.rowDone.len()
-}
-
-func (set *IDtobeDecode) Init(maxid int, rowCount int, params *Params) {
-	set.MaxID = maxid
-	set.params = params
-	set.sink = nil
-	set.blocks = newBlockStore(maxid, params)
-	set.initRows(rowCount, nil)
 }
 
 func (set *IDtobeDecode) InitDiskBacked(maxid int, rowCount int, params *Params, dataDir string) error {
@@ -106,37 +95,12 @@ func (set *IDtobeDecode) CloseBlockParts() error {
 	return err
 }
 
-func (set *IDtobeDecode) InitWithBlocks(maxid int, blocks []Block, rowCount int, rowDone []bool, params *Params) {
-	set.MaxID = maxid
-	set.params = params
-	set.blocks = newBlockStore(maxid, params)
-	for _, b := range blocks {
-		c := CompressBlock(b, params)
-		set.blocks.put(c.BlockID, c.PayloadWords, true)
-	}
-	set.initRows(rowCount, rowDone)
-}
-
-func (set *IDtobeDecode) InitWithCompressedBlocks(maxid int, blocks []CompressedBlock, rowCount int, rowDone []bool, params *Params) {
-	set.MaxID = maxid
-	set.params = params
-	set.blocks = newBlockStore(maxid, params)
-	for _, b := range blocks {
-		set.blocks.put(b.BlockID, b.PayloadWords, true)
-	}
-	set.initRows(rowCount, rowDone)
-}
-
 func (set *IDtobeDecode) BlockDecoded(id int) bool {
 	return set.blocks.decoded(id)
 }
 
 func (set *IDtobeDecode) CompressedBlock(id int) (CompressedBlock, bool) {
 	return set.blocks.block(id)
-}
-
-func (set *IDtobeDecode) ClearDecodedBlocks() {
-	set.blocks.clearAll()
 }
 
 func (set *IDtobeDecode) commitBlock(b CompressedBlock, overwrite bool) {
@@ -153,32 +117,12 @@ func (set *IDtobeDecode) UpdateDataBlock(b Block) {
 	set.commitBlock(CompressBlock(b, set.params), false)
 }
 
-func (set *IDtobeDecode) OverwriteDataBlock(b Block) {
-	set.commitBlock(CompressBlock(b, set.params), true)
-}
-
 func (set *IDtobeDecode) UpdateCompressedDataBlock(b CompressedBlock) {
 	set.commitBlock(b, false)
 }
 
 func (set *IDtobeDecode) OverwriteCompressedDataBlock(b CompressedBlock) {
 	set.commitBlock(b, true)
-}
-
-func (set *IDtobeDecode) RowDecodeDoneBools() []bool {
-	n := set.RowCount()
-	if n == 0 {
-		return nil
-	}
-	out := make([]bool, n)
-	for i := 0; i < n; i++ {
-		out[i] = set.rowDone.get(i)
-	}
-	return out
-}
-
-func (set *IDtobeDecode) Analysis() {
-	fmt.Println(set.blocks.decodedCount(set.MaxID), "in set have been decoded!")
 }
 
 func countDecodedBlocks(set *IDtobeDecode, blocknum int) int {
@@ -204,19 +148,19 @@ func (set *IDtobeDecode) PackageErasureCount(pkgIdx int, maxPkg int) int {
 	return missing
 }
 
-func decodeCore(consensus []rune, Maxhypo int, EDmax int, maxPenaltyBuckets int, set *IDtobeDecode, params *Params, rootHypos any) DecodeResult {
+func decodeCore(consensus []rune, hmax int, EDmax int, maxPenaltyBuckets int, set *IDtobeDecode, params *Params, rootHypos any) DecodeResult {
 	d, ok := registeredDecoders[params.DecodeFunction]
 	if !ok {
 		panic(linkErr("default", params))
 	}
-	return d.decode(consensus, Maxhypo, EDmax, maxPenaltyBuckets, set, params, rootHypos)
+	return d.decode(consensus, hmax, EDmax, maxPenaltyBuckets, set, params, rootHypos)
 }
 
-func Decode_Parallel(Consensus []string, Maxhypo int, threads int, EDmax int, maxPenaltyBuckets int, set *IDtobeDecode, params *Params) {
-	Decode_ParallelWithOffset(Consensus, 0, Maxhypo, threads, EDmax, maxPenaltyBuckets, set, params)
+func Decode_Parallel(Consensus []string, hmax int, threads int, EDmax int, maxPenaltyBuckets int, set *IDtobeDecode, params *Params) {
+	Decode_ParallelWithOffset(Consensus, 0, hmax, threads, EDmax, maxPenaltyBuckets, set, params)
 }
 
-func Decode_ParallelWithOffset(Consensus []string, rowOffset int, Maxhypo int, threads int, EDmax int, maxPenaltyBuckets int, set *IDtobeDecode, params *Params) {
+func Decode_ParallelWithOffset(Consensus []string, rowOffset int, hmax int, threads int, EDmax int, maxPenaltyBuckets int, set *IDtobeDecode, params *Params) {
 	blocknum := len(Consensus)
 	if blocknum == 0 {
 		return
@@ -243,15 +187,12 @@ func Decode_ParallelWithOffset(Consensus []string, rowOffset int, Maxhypo int, t
 		if set.RowDone(globalRow) {
 			return
 		}
-		result := decodeCore([]rune(Consensus[index]), Maxhypo, EDmax, maxPenaltyBuckets, set, params, rootHypoTemplate)
+		result := decodeCore([]rune(Consensus[index]), hmax, EDmax, maxPenaltyBuckets, set, params, rootHypoTemplate)
 		if result.Success {
 			if len(result.Suspicious) > 0 && set.suspicious != nil {
 				set.suspicious.Record(globalRow, result.Suspicious)
 			}
 			set.SetRowDone(globalRow, true)
-			if set.rowDecodedID != nil {
-				set.rowDecodedID[globalRow] = int32(result.Address)
-			}
 		}
 	}
 

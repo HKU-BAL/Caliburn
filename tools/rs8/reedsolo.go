@@ -489,10 +489,6 @@ func (f *rsField) rsCorrectMsg(msgIn []int, nsym, fcr, generator int, erasePos [
 	return msgPart, eccPart, allErrPos, nil
 }
 
-func (f *rsField) rsCheck(msg []int, nsym, fcr, generator int) bool {
-	return maxInSlice(f.rsCalcSyndromes(msg, nsym, fcr, generator)) == 0
-}
-
 // ---------------------------------------------------------------------------
 // RSCodec — high-level codec with automatic chunking
 // ---------------------------------------------------------------------------
@@ -605,26 +601,6 @@ func (c *RSCodec) Decode(data []byte, erasePos []int, onlyErasures bool) (dec, d
 	}
 
 	return intsToBytes(decInts), intsToBytes(decFullInts), errataPosAll, nil
-}
-
-// Check returns true per chunk if the codeword is error-free.
-func (c *RSCodec) Check(data []byte) []bool {
-	dataInts := bytesToInts(data)
-	var checks []bool
-	for i := 0; i < len(dataInts); i += c.nsize {
-		end := i + c.nsize
-		if end > len(dataInts) {
-			end = len(dataInts)
-		}
-		chunk := dataInts[i:end]
-		checks = append(checks, c.field.rsCheck(chunk, c.nsym, c.fcr, c.generator))
-	}
-	return checks
-}
-
-// MaxErrata returns the maximum number of (errors, erasures) that can be independently corrected.
-func (c *RSCodec) MaxErrata() (maxErrors, maxErasures int) {
-	return c.nsym / 2, c.nsym
 }
 
 // ---------------------------------------------------------------------------

@@ -168,10 +168,6 @@ func File2Bits(content string, params *Params) []int {
 	return bits
 }
 
-func AddNoise(filepath string, Delrate, Insrate, ErrorRate, LossRate float64, threads int) {
-	AddNoiseWithMode(filepath, Delrate, Insrate, ErrorRate, LossRate, threads, "per-seq-random")
-}
-
 func AddNoiseWithMode(filepath string, Delrate, Insrate, ErrorRate, LossRate float64, threads int, mode string) {
 	switch normalizeAddNoiseMode(mode) {
 	case "per-seq-random":
@@ -389,17 +385,17 @@ func loadRowFlags(set *IDtobeDecode, dataDir string, usePartDecode bool, manifes
 	applySingleFileRowState(set, dataDir)
 }
 
-func decodeRoundInMemory(filepath string, threads int, Wmax int, EDmax int, maxPenaltyBuckets int, set *IDtobeDecode, usePartDecode bool, manifest SequencePartsManifest) {
+func decodeRoundInMemory(filepath string, threads int, Hmax int, EDmax int, maxPenaltyBuckets int, set *IDtobeDecode, usePartDecode bool, manifest SequencePartsManifest) {
 	_, errorName := Genfilename(filepath)
 	if usePartDecode {
 		for _, p := range manifest.Parts {
 			seqs := ReadFastaRaw(ResolveDataFile(filepath, p.File))
-			Decode_ParallelWithOffset(seqs, p.StartRow, Wmax, threads, EDmax, maxPenaltyBuckets, set, set.params)
+			Decode_ParallelWithOffset(seqs, p.StartRow, Hmax, threads, EDmax, maxPenaltyBuckets, set, set.params)
 		}
 		return
 	}
 	errSeqs := ReadFastaRaw(errorName)
-	Decode_Parallel(errSeqs, Wmax, threads, EDmax, maxPenaltyBuckets, set, set.params)
+	Decode_Parallel(errSeqs, Hmax, threads, EDmax, maxPenaltyBuckets, set, set.params)
 }
 
 func afterRoundRSInMemory(set *IDtobeDecode, threads int, params *Params, rsMissingThreshold int, pkgRecovered []bool) int {
@@ -499,103 +495,9 @@ func afterRoundRSInMemory(set *IDtobeDecode, threads int, params *Params, rsMiss
 	return recoveredPkgs
 }
 
-func CompressedBlocksintoBits(data []CompressedBlock, blocknum int, params *Params) []int {
-	dataPayloadLen := params.PayloadLen - params.AddrHighBits
-	bits := make([]int, blocknum*dataPayloadLen)
-	for i := 0; i < len(data); i++ {
-		if data[i].BlockID < 0 || data[i].BlockID >= blocknum {
-			continue
-		}
-		payload := unpackWordsToPayloadSegs(data[i].PayloadWords, params)
-		flat := UnpackPayloadToFlat(payload, params)
-		copy(bits[data[i].BlockID*dataPayloadLen:(data[i].BlockID+1)*dataPayloadLen], flat)
-	}
-	return bits
-}
-
-func DealWithError(filepath string, threads int, Wmax int, EDmax int, maxPenaltyBuckets int, params *Params) (int, int) {
-	_, Error_Name := Genfilename(filepath)
-
-	meta, _ := LoadDecodeMeta(DecodeMetaFile(filepath))
-	blocknum := meta.BlockNum
-
-	addManifest, merr := LoadSequencePartsManifest(AddErrorPartsManifestFile(filepath))
-	usePartDecode := merr == nil && len(addManifest.Parts) > 0
-	rowCount := 0
-	if usePartDecode {
-		rowCount = addManifest.TotalRows
-		if rowCount <= 0 {
-			for _, p := range addManifest.Parts {
-				rowCount += p.Count
-			}
-		}
-	} else {
-		errSeqs := ReadFastaRaw(Error_Name)
-		rowCount = len(errSeqs)
-	}
-
-	set := &IDtobeDecode{}
-	if err := set.InitDiskBacked(blocknum, rowCount, params, filepath); err != nil {
-		fmt.Printf("open block parts: %v\n", err)
-		return blocknum, 0
-	}
-	defer set.CloseBlockParts()
-	loadRowFlags(set, filepath, usePartDecode, addManifest)
-
-	seq0 := countRowDecodeDone(set)
-	blocks0 := countDecodedBlocks(set, blocknum)
-
-	now := time.Now()
-	if usePartDecode {
-		for _, p := range addManifest.Parts {
-			seqs := ReadFastaRaw(ResolveDataFile(filepath, p.File))
-			Decode_ParallelWithOffset(seqs, p.StartRow, Wmax, threads, EDmax, maxPenaltyBuckets, set, params)
-		}
-	} else {
-		errSeqs := ReadFastaRaw(Error_Name)
-		Decode_Parallel(errSeqs, Wmax, threads, EDmax, maxPenaltyBuckets, set, params)
-	}
-	decodeTime := time.Since(now)
-
-	seq1 := countRowDecodeDone(set)
-	blocks1 := countDecodedBlocks(set, blocknum)
-	_ = saveCompressedBlocksFromSet(filepath, set, blocknum, params)
-
-	persistDecodeProgress(filepath, meta, set, meta.PkgRecovered, usePartDecode, addManifest)
-
-	fmt.Printf("  Decode: seqs %d -> %d / %d, blocks %d -> %d\n", seq0, seq1, rowCount, blocks0, blocks1)
-	fmt.Printf("  Decode total:     %s\n", decodeTime)
-
-	decoded := blocks1
-	fail := blocknum - decoded
-	if fail < 0 {
-		fail = 0
-	}
-	return fail, decoded
-}
-
-func afterRoundRS(filepath string, threads int, params *Params, rsMissingThreshold int) {
-	meta, _ := LoadDecodeMeta(DecodeMetaFile(filepath))
-	usePartDecode, addManifest, rowLen := decodeRowPlan(filepath)
-	set := &IDtobeDecode{}
-	if err := set.InitDiskBacked(meta.BlockNum, rowLen, params, filepath); err != nil {
-		fmt.Printf("  [After-round RS] open parts: %v\n", err)
-		return
-	}
-	defer set.CloseBlockParts()
-	loadRowFlags(set, filepath, usePartDecode, addManifest)
-	pkgNum := PkgCountFromBlockNumByParams(meta.BlockNum, params)
-	pkgRecovered := make([]bool, pkgNum)
-	for i := 0; i < len(meta.PkgRecovered) && i < pkgNum; i++ {
-		pkgRecovered[i] = meta.PkgRecovered[i]
-	}
-	if afterRoundRSInMemory(set, threads, params, rsMissingThreshold, pkgRecovered) > 0 {
-		persistDecodeProgress(filepath, meta, set, pkgRecovered, usePartDecode, addManifest)
-	}
-}
-
 func DecodeWithEDmax(filepath string, threads int, params *Params, saveEachRound bool) {
 	totalStart := time.Now()
+	threads = max(threads, 1)
 	meta, _ := LoadDecodeMeta(DecodeMetaFile(filepath))
 	totalBlocks := meta.BlockNum
 	usePartDecode, addManifest, rowCount := decodeRowPlan(filepath)
@@ -623,29 +525,27 @@ func DecodeWithEDmax(filepath string, threads int, params *Params, saveEachRound
 		pkgRecovered[i] = meta.PkgRecovered[i]
 	}
 
-	decodeWmax := params.DecodeWmax
+	decodeHmax := params.DecodeHmax
 	decodeEDmax := params.DecodeEDmax
 	decodeBucketK := params.DecodePenaltyBucketK
 
-	numRounds := len(decodeWmax)
+	numRounds := len(decodeHmax)
 	afterRoundRSSchedule := params.AfterRoundRSSchedule
 	rsThSched := params.RSMissingThresholdRound
 
 	type roundConfig struct {
 		Name    string
-		Wmax    int
+		Hmax    int
 		EDmax   int
 		BucketK int
-		Threads int
 	}
 	rounds := make([]roundConfig, numRounds)
 	for i := 0; i < numRounds; i++ {
 		rounds[i] = roundConfig{
 			Name:    fmt.Sprintf("Round %d", i+1),
-			Wmax:    decodeWmax[i],
+			Hmax:    decodeHmax[i],
 			EDmax:   decodeEDmax[i],
 			BucketK: decodeBucketK[i],
-			Threads: RoundThreadCount(threads, params.DecodeThreads, i),
 		}
 	}
 
@@ -659,12 +559,12 @@ func DecodeWithEDmax(filepath string, threads int, params *Params, saveEachRound
 
 	var fail int
 	for ri, r := range rounds {
-		fmt.Printf("──── %s (Wmax=%d, EDmax=%d, BucketK=%d, Threads=%d) ────\n", r.Name, r.Wmax, r.EDmax, r.BucketK, r.Threads)
+		fmt.Printf("──── %s (Hmax=%d, EDmax=%d, BucketK=%d, Threads=%d) ────\n", r.Name, r.Hmax, r.EDmax, r.BucketK, threads)
 		roundStart := time.Now()
 		seq0 := countRowDecodeDone(set)
 		blocks0 := countDecodedBlocks(set, totalBlocks)
 		now := time.Now()
-		decodeRoundInMemory(filepath, r.Threads, r.Wmax, r.EDmax, r.BucketK, set, usePartDecode, addManifest)
+		decodeRoundInMemory(filepath, threads, r.Hmax, r.EDmax, r.BucketK, set, usePartDecode, addManifest)
 		if set.suspicious != nil && set.suspicious.Err() != nil {
 			fmt.Printf("write suspicious results: %v\n", set.suspicious.Err())
 			return
@@ -693,7 +593,7 @@ func DecodeWithEDmax(filepath string, threads int, params *Params, saveEachRound
 				stats.Filled, stats.Forced, stats.Reset, stats.Remaining, passes)
 		}
 		if params.Suppseq > 0 && afterRoundRSSchedule[ri] {
-			_ = afterRoundRSInMemory(set, r.Threads, params, rsThSched[ri], pkgRecovered)
+			_ = afterRoundRSInMemory(set, threads, params, rsThSched[ri], pkgRecovered)
 		}
 		fail = totalBlocks - countDecodedBlocks(set, totalBlocks)
 		if fail < 0 {
@@ -771,75 +671,6 @@ func buildTruthCompressedPayloadWords(dataBits []int, dataStart int, dataPayload
 		}
 	}
 	return words
-}
-
-type compressedPartIter struct {
-	dataDir    string
-	manifest   CompressedBlockPartsManifest
-	blocknum   int
-	partIdx    int
-	reader     *CompressedBlockStreamReader
-	lastBlock  int
-	readerOpen bool
-}
-
-func newCompressedPartIter(dataDir string, manifest CompressedBlockPartsManifest, blocknum int) *compressedPartIter {
-	return &compressedPartIter{
-		dataDir:    dataDir,
-		manifest:   manifest,
-		blocknum:   blocknum,
-		partIdx:    0,
-		lastBlock:  -1,
-		readerOpen: false,
-	}
-}
-
-func (it *compressedPartIter) next() (CompressedBlock, bool) {
-	for {
-		if it.partIdx >= len(it.manifest.Parts) {
-			return CompressedBlock{}, false
-		}
-		if !it.readerOpen {
-			partFile := ResolveDataFile(it.dataDir, it.manifest.Parts[it.partIdx].File)
-			r, err := OpenCompressedBlockStream(partFile)
-			if err != nil {
-				it.partIdx = len(it.manifest.Parts)
-				return CompressedBlock{}, false
-			}
-			it.reader = r
-			it.readerOpen = true
-		}
-		b, ok, err := it.reader.Next()
-		if err != nil {
-			_ = it.reader.Close()
-			it.partIdx = len(it.manifest.Parts)
-			it.readerOpen = false
-			return CompressedBlock{}, false
-		}
-		if !ok {
-			_ = it.reader.Close()
-			it.readerOpen = false
-			it.reader = nil
-			it.partIdx++
-			continue
-		}
-		if b.BlockID < 0 || b.BlockID >= it.blocknum {
-			continue
-		}
-		if b.BlockID <= it.lastBlock {
-			continue
-		}
-		it.lastBlock = b.BlockID
-		return b, true
-	}
-}
-
-func (it *compressedPartIter) close() {
-	if it != nil && it.readerOpen && it.reader != nil {
-		_ = it.reader.Close()
-		it.readerOpen = false
-		it.reader = nil
-	}
 }
 
 type chunkBitReader struct {

@@ -57,12 +57,6 @@ type EncodeOptions struct {
 	Format  bool
 }
 
-type DecodeOptions struct {
-	Erasures []int
-	Verbose  bool
-	Format   bool
-}
-
 // rsField holds the GF(2^cExp) log/antilog tables. It is immutable once built, so one instance is
 // shared by every codec and goroutine using the same field parameters (see cachedField).
 type rsField struct {
@@ -322,16 +316,6 @@ func (f *rsField) rsEncodeMsg(msgIn []int, nsym, fcr, generator int, gen []int) 
 
 	copy(msgOut[:len(msgIn)], msgIn)
 	return msgOut, nil
-}
-
-func maxInSlice(s []int) int {
-	m := s[0]
-	for _, v := range s[1:] {
-		if v > m {
-			m = v
-		}
-	}
-	return m
 }
 
 func reverseInts(s []int) []int {
@@ -631,10 +615,6 @@ func (f *rsField) rsCorrectMsg(msgIn []int, nsym, fcr, generator int, erasePos [
 	return msgPart, eccPart, allErrPos, nil
 }
 
-func (f *rsField) rsCheck(msg []int, nsym, fcr, generator int) bool {
-	return maxInSlice(f.rsCalcSyndromes(msg, nsym, fcr, generator)) == 0
-}
-
 type RSCodec struct {
 	nsym      int
 	nsize     int
@@ -723,10 +703,6 @@ func (c *RSCodec) Encode(data []uint16) ([]uint16, error) {
 	return intsToSymbols(enc), nil
 }
 
-func (c *RSCodec) Decode(data []uint16, erasePos []int, onlyErasures bool) (dec, decFull []uint16, errataPos []int, err error) {
-	return c.decode(data, erasePos, onlyErasures, nil)
-}
-
 // newErasurePlan precomputes the position half of an erasure-only correction so that several
 // codewords with gaps in the same places can share it. It returns nil if the geometry rules the
 // shortcut out, which decode then handles per codeword.
@@ -788,27 +764,6 @@ func (c *RSCodec) decode(data []uint16, erasePos []int, onlyErasures bool, plan 
 	return intsToSymbols(decInts), intsToSymbols(decFullInts), errataPosAll, nil
 }
 
-func (c *RSCodec) Check(data []uint16) []bool {
-	dataInts := make([]int, len(data))
-	for i, v := range data {
-		dataInts[i] = int(v)
-	}
-	var checks []bool
-	for i := 0; i < len(dataInts); i += c.nsize {
-		end := i + c.nsize
-		if end > len(dataInts) {
-			end = len(dataInts)
-		}
-		chunk := dataInts[i:end]
-		checks = append(checks, c.field.rsCheck(chunk, c.nsym, c.fcr, c.generator))
-	}
-	return checks
-}
-
-func (c *RSCodec) MaxErrata() (maxErrors, maxErasures int) {
-	return c.nsym / 2, c.nsym
-}
-
 func RSEncode(data []uint16, nsym int, opts EncodeOptions) ([]uint16, error) {
 	codec := NewRSCodec(nsym)
 	encoded, err := codec.Encode(data)
@@ -816,15 +771,6 @@ func RSEncode(data []uint16, nsym int, opts EncodeOptions) ([]uint16, error) {
 		return nil, fmt.Errorf("rs encode: %w", err)
 	}
 	return encoded, nil
-}
-
-func RSDecode(data []uint16, nsym int, opts DecodeOptions) ([]uint16, []int, bool) {
-	codec := NewRSCodec(nsym)
-	_, decFull, errPos, err := codec.Decode(data, opts.Erasures, false)
-	if err != nil {
-		return nil, nil, false
-	}
-	return decFull, errPos, true
 }
 
 func symbolsToInts(data []uint16, cExp int) ([]int, error) {

@@ -63,10 +63,6 @@ func payloadStride(params *Params) int {
 	return n
 }
 
-func newBlockStore(maxid int, params *Params) blockStore {
-	return makeBlockStore(maxid, params, true)
-}
-
 func newBlockStoreFlagsOnly(maxid int, params *Params) blockStore {
 	return makeBlockStore(maxid, params, false)
 }
@@ -157,10 +153,4 @@ func (s *blockStore) decodedCount(n int) int {
 		count += bits.OnesCount64(atomic.LoadUint64(&s.flags[full]) & mask)
 	}
 	return count
-}
-
-func (s *blockStore) clearAll() {
-	for i := range s.flags {
-		atomic.StoreUint64(&s.flags[i], 0)
-	}
 }

@@ -138,14 +138,6 @@ func BitsintoBlocksSmallArchive(bits []int, params *Params) []Block {
 	return BitsintoBlocksWithBaseSmallArchive(bits, params, 0)
 }
 
-func CreateNewBlock(blockID int, params *Params) Block {
-	var res Block
-	res.BlockID = blockID
-	res.Payload = make([]int, len(params.PayloadLenSet))
-	res.Hash = make([]int, len(params.HashLenSet))
-	return res
-}
-
 func BlocksintoBitsSmallArchive(Data []Block, blocknum int, params *Params) (bits []int) {
 	bits = make([]int, blocknum*params.PayloadLen)
 	for i := 0; i < len(Data); i++ {
@@ -399,43 +391,6 @@ func Block2DNASmallArchive(input Block, params *Params) string {
 	return string(runes)
 }
 
-// New layout: [Payload_1,Hash_1] [Payload_2,Hash_2] ... Payload_0, Hash_0
-func BlockBits(input Block, params *Params) []int {
-	res := make([]int, 0, params.MaxDepth)
-
-	appendPayload := func(k int) {
-		if k < len(input.Payload) {
-			res = append(res, UnpackIntToBits(input.Payload[k], params.PayloadLenSet[k])...)
-		} else {
-			res = append(res, make([]int, params.PayloadLenSet[k])...)
-		}
-	}
-	appendHash := func(k int) {
-		if k < len(input.Hash) {
-			res = append(res, UnpackIntToBitsLSB(input.Hash[k], params.HashLenSet[k])...)
-		} else {
-			res = append(res, make([]int, params.HashLenSet[k])...)
-		}
-	}
-
-	for k := 1; k < len(params.HashLenSet); k++ {
-		appendPayload(k)
-		appendHash(k)
-	}
-	appendPayload(0)
-	appendHash(0)
-
-	return res
-}
-
-func BitsToInt(bits []int) int {
-	res := 0
-	for i := 0; i < len(bits); i++ {
-		res += (bits[i] << i)
-	}
-	return res
-}
-
 // Encode converts each block to a DNA strand. When threads > 1 and blocknum > 1,
 // Block2DNASmallArchive runs in parallel over block indices. Default-mode file encode does not use
 // this: EncodeFile schedules one worker per output part instead.
@@ -497,25 +452,6 @@ func Nuc2Int(a rune) int {
 		return nuc2intTable[a]
 	}
 	return -1
-}
-
-func GenRevString(s string) string {
-	temp := []rune(s)
-	res := make([]rune, len(temp))
-	for i := 0; i < len(temp); i++ {
-		if temp[len(temp)-1-i] == 'A' {
-			res[i] = 'T'
-		} else if temp[len(temp)-1-i] == 'T' {
-			res[i] = 'A'
-		} else if temp[len(temp)-1-i] == 'C' {
-			res[i] = 'G'
-		} else if temp[len(temp)-1-i] == 'G' {
-			res[i] = 'C'
-		}
-
-	}
-	return string(res)
-
 }
 
 func BitsintoBlocks(bits []int, params *Params) []Block {
@@ -605,20 +541,6 @@ func Block2DNA(input Block, params *Params) string {
 	return string(runes)
 }
 
-func BlocksintoBits(Data []Block, blocknum int, params *Params) (bits []int) {
-	dataPayloadLen := params.PayloadLen - params.AddrHighBits
-	bits = make([]int, blocknum*dataPayloadLen)
-	for i := 0; i < len(Data); i++ {
-		if Data[i].BlockID >= 0 && Data[i].BlockID < blocknum {
-			flat := UnpackPayloadToFlat(Data[i].Payload, params)
-			for j := 0; j < dataPayloadLen; j++ {
-				bits[Data[i].BlockID*dataPayloadLen+j] = flat[j]
-			}
-		}
-	}
-	return
-}
-
 func UnpackPayloadToFlat(payload []int, params *Params) []int {
 	dataPayloadLen := params.PayloadLen - params.AddrHighBits
 	flat := make([]int, dataPayloadLen)
@@ -673,22 +595,4 @@ func Encode(Data []Block, params *Params, threads int) []string {
 	}
 	wg.Wait()
 	return dna
-}
-
-func Calgc(dna []string) []float64 {
-	res := make([]float64, len(dna))
-	for i := 0; i < len(dna); i++ {
-		at := 0
-		gc := 0
-		temp := []rune(dna[i])
-		for j := 0; j < len(temp); j++ {
-			if temp[j] == 'A' || temp[j] == 'T' {
-				at++
-			} else {
-				gc++
-			}
-		}
-		res[i] = float64(gc) / float64(at+gc)
-	}
-	return res
 }

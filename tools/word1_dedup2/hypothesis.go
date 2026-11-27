@@ -487,8 +487,8 @@ func (hypo *Hypothesis) TracebackCompressedAtPayloadDepth(params *tools.Params) 
 	}
 }
 
-func wmaxTruncate(qlist *HypoSet, Maxhypo int, EDmax int, maxPenaltyBuckets int, params *tools.Params, reuseResult []Hypothesis, reuseCounts []int) (count int, out []Hypothesis) {
-	if qlist.valid_num <= Maxhypo {
+func hmaxTruncate(qlist *HypoSet, hmax int, EDmax int, maxPenaltyBuckets int, params *tools.Params, reuseResult []Hypothesis, reuseCounts []int) (count int, out []Hypothesis) {
+	if qlist.valid_num <= hmax {
 		n := qlist.valid_num
 		if cap(reuseResult) >= n {
 			out = reuseResult[:n]
@@ -519,10 +519,10 @@ func wmaxTruncate(qlist *HypoSet, Maxhypo int, EDmax int, maxPenaltyBuckets int,
 	maxpenal := 0
 	for k := 0; k < uppbound; k++ {
 		count += sumlist[k]
-		if count > Maxhypo {
+		if count > hmax {
 			count -= sumlist[k]
 			maxpenal = k - 1
-			// Penalty bucket 0 alone can exceed Maxhypo (many candidate strands early on);
+			// Penalty bucket 0 alone can exceed hmax (many candidate strands early on);
 			// keeping it whole is what stops the search from collapsing to nothing.
 			if k == 0 && n > 0 {
 				maxpenal = 0
@@ -590,7 +590,7 @@ func dedupInsert(qlist *HypoSet, m *dedupMap, temp Hypothesis, penShift uint, pa
 	}
 }
 
-func DecodeCore(consensus []rune, Maxhypo int, EDmax int, maxPenaltyBuckets int, set *tools.IDtobeDecode, params *tools.Params, rootHypos any) tools.DecodeResult {
+func DecodeCore(consensus []rune, hmax int, EDmax int, maxPenaltyBuckets int, set *tools.IDtobeDecode, params *tools.Params, rootHypos any) tools.DecodeResult {
 	if params.PayloadWordCount != payloadWords || params.DedupWordCount != dedupWords {
 		panic("word1dedup2: params geometry mismatch; DecodeFunction and Params disagree")
 	}
@@ -602,13 +602,13 @@ func DecodeCore(consensus []rune, Maxhypo int, EDmax int, maxPenaltyBuckets int,
 	termDepth := params.MaxDepth
 
 	// Each parent contributes at most five children (X1,X2,D1,D2,I), and the first step expands
-	// every local strand id, which can outnumber Maxhypo.
+	// every local strand id, which can outnumber hmax.
 	var hypotreeQlist HypoSet
-	slotCap := 5 * max(Maxhypo, len(hypotreePlist))
+	slotCap := 5 * max(hmax, len(hypotreePlist))
 	hypotreeQlist.hypos = make([]Hypothesis, slotCap)
 	hypoMap := newDedupMap(slotCap)
 
-	reuseResult := make([]Hypothesis, Maxhypo)
+	reuseResult := make([]Hypothesis, hmax)
 	reuseCounts := make([]int, EDmax+2)
 
 	penShift := uint(params.Penaltyrightshift)
@@ -649,7 +649,7 @@ func DecodeCore(consensus []rune, Maxhypo int, EDmax int, maxPenaltyBuckets int,
 			break
 		}
 
-		_, hypotreePlist = wmaxTruncate(&hypotreeQlist, Maxhypo, EDmax, maxPenaltyBuckets, params, reuseResult, reuseCounts)
+		_, hypotreePlist = hmaxTruncate(&hypotreeQlist, hmax, EDmax, maxPenaltyBuckets, params, reuseResult, reuseCounts)
 	}
 
 	if params.KeepSuspicious && set.CollectsSuspicious() {

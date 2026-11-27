@@ -114,12 +114,10 @@ type Params struct {
 	// KeepSuspicious retains multi-address decode results for round-end resolution.
 	KeepSuspicious bool
 	// Mode is ModeNormal or ModeSmallArchive, copied from the preset.
-	Mode                 string
-	DecodeWmax           []int
-	DecodeEDmax          []int
-	DecodePenaltyBucketK []int
-	// DecodeThreads[i] is the worker cap for decode round i. Zero means no cap.
-	DecodeThreads           []int
+	Mode                    string
+	DecodeHmax              []int
+	DecodeEDmax             []int
+	DecodePenaltyBucketK    []int
 	AfterRoundRSSchedule    []bool
 	RSMissingThresholdRound []int
 
@@ -233,20 +231,6 @@ func maxPackageNumForRSCode(code string) (int, error) {
 
 func codeLenForRSCode(code string) (int, error) {
 	return codeLenForRSCodeByRouter(normalizeRSCode(code))
-}
-
-// RoundThreadCount applies a preset per-round cap. A missing or non-positive cap leaves requested unchanged.
-func RoundThreadCount(requested int, caps []int, round int) int {
-	if requested < 1 {
-		requested = 1
-	}
-	if round < 0 || round >= len(caps) || caps[round] <= 0 {
-		return requested
-	}
-	if requested > caps[round] {
-		return caps[round]
-	}
-	return requested
 }
 
 func maxPackageNumByParams(params *Params) int {
@@ -745,7 +729,7 @@ func (preset ParamsPreset) CompileParams(option int) (Params, error) {
 				preset.Name, params.DecodeFunction, params.PayloadLen, variant.Name)
 		}
 	}
-	params.DecodeWmax = append([]int(nil), preset.DecodeWmax...)
+	params.DecodeHmax = append([]int(nil), preset.DecodeHmax...)
 	params.DecodeEDmax = append([]int(nil), preset.DecodeEDmax...)
 	params.DecodePenaltyBucketK = append([]int(nil), preset.DecodePenaltyBucketK...)
 	params.RSCode = rsCode
@@ -768,7 +752,7 @@ func (preset ParamsPreset) CompileParams(option int) (Params, error) {
 	if len(preset.RSthreshold) > 0 {
 		params.RSthreshold = append([]int(nil), preset.RSthreshold...)
 	}
-	numRounds := len(params.DecodeWmax)
+	numRounds := len(params.DecodeHmax)
 	if len(params.DecodeEDmax) < numRounds {
 		numRounds = len(params.DecodeEDmax)
 	}
@@ -794,13 +778,9 @@ func (preset ParamsPreset) CompileParams(option int) (Params, error) {
 	if !params.PoW {
 		numRounds = 1
 	}
-	params.DecodeWmax = params.DecodeWmax[:numRounds]
+	params.DecodeHmax = params.DecodeHmax[:numRounds]
 	params.DecodeEDmax = params.DecodeEDmax[:numRounds]
 	params.DecodePenaltyBucketK = params.DecodePenaltyBucketK[:numRounds]
-	params.DecodeThreads = make([]int, numRounds)
-	for i := 0; i < numRounds && i < len(preset.DecodeThreads); i++ {
-		params.DecodeThreads[i] = preset.DecodeThreads[i]
-	}
 	params.AfterRoundRSSchedule = expandAfterRoundRSFromPreset(preset.AfterRoundRS, numRounds)
 	params.RSMissingThresholdRound = ExpandRSThresholdSchedule(params.RSthreshold, numRounds)
 	if err := InitAddrHighLayout(&params); err != nil {

@@ -27,7 +27,6 @@ package tools
 
 import (
 	"bufio"
-	"compress/gzip"
 	"encoding/gob"
 	"encoding/json"
 	"fmt"
@@ -51,32 +50,12 @@ func Readfile(filepath string) string {
 	return content
 }
 
-func WriteStringToFile(content string, filepath string) error {
-	file, err := os.OpenFile(filepath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
-	if err != nil {
-		return fmt.Errorf("open file for write: %w", err)
-	}
-	defer file.Close()
-
-	_, err = file.WriteString(content)
-	if err != nil {
-		return fmt.Errorf("write file: %w", err)
-	}
-
-	return nil
-}
-
 func File2bytes(content string) []byte {
 	bytes := []byte(content)
 	if len(bytes) == 0 {
 		return nil
 	}
 	return bytes
-}
-
-func Bytes2File(bytes []byte) string {
-	content := string(bytes)
-	return content
 }
 
 func Bytes2Bits(bytes []byte) []int {
@@ -161,42 +140,6 @@ func File2BitsSmallArchive(content string, params *Params) []int {
 	return bits
 }
 
-func Bits2File(data []int) string {
-	bytes := Bits2Bytes(data)
-	return Bytes2File(bytes)
-}
-
-func ReadFastqgz(filepath string) ([]string, [][]int) {
-	file, _ := os.Open(filepath)
-	defer file.Close()
-	reader, _ := gzip.NewReader(file)
-	defer reader.Close()
-	scanner := bufio.NewScanner(reader)
-	linenum := 0
-	sequence := make([]string, 0)
-	qual := make([][]int, 0)
-	for scanner.Scan() {
-		if linenum&3 == 1 {
-			sequence = append(sequence, scanner.Text())
-		}
-		if linenum&3 == 3 {
-			temp := scanner.Text()
-			qual_temp := make([]int, len(temp))
-			for i := 0; i < len(temp); i++ {
-				qual_temp[i] = int(temp[i]) - 33
-			}
-			qual = append(qual, qual_temp)
-		}
-		if linenum > 10 {
-			break
-		}
-		linenum += 1
-	}
-
-	return sequence, qual
-
-}
-
 func GenFastaRaw(sequence []string, outPath string) {
 	_ = os.MkdirAll(filepath.Dir(outPath), 0755)
 	f, _ := os.Create(outPath)
@@ -234,21 +177,6 @@ func ReadFastaRaw(filepath string) []string {
 	return res
 }
 
-func SaveBlockNum(filepath string, num int) error {
-	file, _ := os.Create(filepath)
-	_, err := file.WriteString(strconv.Itoa(num))
-	return err
-}
-
-func ReadBlockNum(filepath string) (int, error) {
-	data, _ := os.ReadFile(filepath)
-	return strconv.Atoi(string(data))
-}
-
-func DeleteBlockNum(filepath string) error {
-	return os.Remove(filepath)
-}
-
 // DecodeMetaFile returns the path to the DecodeMeta JSON manifest under dataDir
 // (same directory as Origin, blocks, etc.).
 func DecodeMetaFile(dataDir string) string {
@@ -266,27 +194,6 @@ type DecodeMeta struct {
 	PkgRecovered []bool `json:"pkgRecovered"`
 	// RowDecodeDone is ignored on save. Per-row flags live in State/*.state bitmaps.
 	RowDecodeDone []bool `json:"rowDecodeDone,omitempty"`
-}
-
-// alignRowDecodeMeta returns a copy of stored with length n (padded false / truncated).
-func alignRowDecodeMeta(stored []bool, n int) []bool {
-	if n <= 0 {
-		return nil
-	}
-	out := make([]bool, n)
-	if stored == nil {
-		return out
-	}
-	for i := 0; i < len(stored) && i < n; i++ {
-		out[i] = stored[i]
-	}
-	return out
-}
-
-// PkgCountFromBlockNum requires explicit RS source via params.
-// Use PkgCountFromBlockNumByParams in all call sites.
-func PkgCountFromBlockNum(blockNum int) int {
-	panic("PkgCountFromBlockNum requires explicit params; use PkgCountFromBlockNumByParams")
 }
 
 // PkgCountFromBlockNumByParams returns package count using params-selected RS layout.

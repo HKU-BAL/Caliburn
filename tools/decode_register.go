@@ -38,11 +38,11 @@ import "fmt"
 // A variant name maps to at most one default-mode decoder and one Small Archive decoder.
 
 // DecodeSmallArchiveFunc decodes one consensus row against the Small Archive strand set.
-type DecodeSmallArchiveFunc func(consensus []rune, Maxhypo int, EDmax int, maxPenaltyBuckets int, set *IDtobeDecodeSmallArchive, params *Params, initIDs []int) DecodeResult
+type DecodeSmallArchiveFunc func(consensus []rune, hmax int, EDmax int, maxPenaltyBuckets int, set *IDtobeDecodeSmallArchive, params *Params, initIDs []int) DecodeResult
 
 // DecodeFunc decodes one consensus row against the default-mode strand set.
 // rootHypos is the variant's own root-hypothesis slice, built by GenRootHyposFunc.
-type DecodeFunc func(consensus []rune, Maxhypo int, EDmax int, maxPenaltyBuckets int, set *IDtobeDecode, params *Params, rootHypos any) DecodeResult
+type DecodeFunc func(consensus []rune, hmax int, EDmax int, maxPenaltyBuckets int, set *IDtobeDecode, params *Params, rootHypos any) DecodeResult
 
 // GenRootHyposFunc builds the per-row root hypothesis template for one local-address range.
 type GenRootHyposFunc func(localIDs []int, params *Params) any
@@ -69,16 +69,6 @@ func RegisterDecoder(variant string, decode DecodeFunc, genRoot GenRootHyposFunc
 		panic(fmt.Sprintf("RegisterDecoder: unknown decode variant %q", variant))
 	}
 	registeredDecoders[variant] = registeredDecoder{decode: decode, genRoot: genRoot}
-}
-
-// DecoderLinked reports whether this binary links a decoder for the given variant name.
-func DecoderLinked(variant string, smallArchive bool) bool {
-	if smallArchive {
-		_, ok := smallArchiveDecoders[variant]
-		return ok
-	}
-	_, ok := registeredDecoders[variant]
-	return ok
 }
 
 func linkErr(kind string, params *Params) string {

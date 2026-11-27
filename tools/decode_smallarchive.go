@@ -26,7 +26,6 @@
 package tools
 
 import (
-	"fmt"
 	"sync"
 	"sync/atomic"
 )
@@ -68,34 +67,6 @@ func (set *IDtobeDecodeSmallArchive) initRowDecodeState(rowCount int, fromFile [
 		}
 		set.RowDecodeDone[i].Store(v)
 	}
-}
-
-// RowDecodeDoneBools returns a snapshot of RowDecodeDone (e.g. for SaveDecodeMeta).
-func (set *IDtobeDecodeSmallArchive) RowDecodeDoneBools() []bool {
-	if len(set.RowDecodeDone) == 0 {
-		return nil
-	}
-	out := make([]bool, len(set.RowDecodeDone))
-	for i := range set.RowDecodeDone {
-		out[i] = set.RowDecodeDone[i].Load()
-	}
-	return out
-}
-
-// Init resets strand slots [0,maxid). rowStateLen is len(RowDecodeDone); if <=0, uses maxid.
-func (set *IDtobeDecodeSmallArchive) Init(maxid int, rowStateLen int, params *Params, pkgFromMeta []bool, rowDone []bool) {
-	set.MaxID = maxid
-	set.ExistBlocks = make([]DataSet, maxid)
-	for i := 0; i < set.MaxID; i++ {
-		set.ExistBlocks[i].IsDecoded.Store(false)
-		set.ExistBlocks[i].BlockData.BlockID = -1
-	}
-	rl := rowStateLen
-	if rl <= 0 {
-		rl = maxid
-	}
-	set.initRowDecodeState(rl, rowDone)
-	set.initPkgRecoverState(maxid, params, pkgFromMeta)
 }
 
 func (set *IDtobeDecodeSmallArchive) initPkgRecoverState(maxid int, params *Params, fromMeta []bool) {
@@ -194,16 +165,6 @@ func GatherBlocksFromSet(set *IDtobeDecodeSmallArchive, blocknum int) []Block {
 	return out
 }
 
-func (set *IDtobeDecodeSmallArchive) Analysis() {
-	count := 0
-	for i := 0; i < len(set.ExistBlocks); i++ {
-		if set.ExistBlocks[i].IsDecoded.Load() {
-			count++
-		}
-	}
-	fmt.Println(count, "in set have been decoded!")
-}
-
 func (set *IDtobeDecodeSmallArchive) PackageErasureCount(pkgIdx int, maxPkg int) int {
 	start := pkgIdx * maxPkg
 	end := start + maxPkg
@@ -219,75 +180,6 @@ func (set *IDtobeDecodeSmallArchive) PackageErasureCount(pkgIdx int, maxPkg int)
 	return missing
 }
 
-func ReEncodeBlock(blockID int, fullPayload []int, hash0 int, params *Params) string {
-	b := Block{BlockID: blockID}
-	b.Hash = make([]int, len(params.HashLenSet))
-	b.Hash[0] = hash0
-	b.Payload = make([]int, len(params.PayloadLenSet))
-	off := 0
-	for i := 0; i < len(params.PayloadLenSet); i++ {
-		b.Payload[i] = PackBitsToInt(fullPayload[off : off+params.PayloadLenSet[i]])
-		off += params.PayloadLenSet[i]
-	}
-	for i := 1; i < len(params.HashLenSet); i++ {
-		if params.HashLenSet[i] == 0 {
-			continue
-		}
-		b.Hash[i] = HashIndex(blockID, b.Payload, i, params)
-	}
-	return Block2DNASmallArchive(b, params)
-}
-
-func BoundedEditDistance(s1, s2 string, maxED int) int {
-	n, m := len(s1), len(s2)
-	if n-m > maxED || m-n > maxED {
-		return maxED + 1
-	}
-
-	prev := make([]int, m+1)
-	curr := make([]int, m+1)
-	for j := 0; j <= m; j++ {
-		prev[j] = j
-	}
-	for i := 1; i <= n; i++ {
-		curr[0] = i
-		rowMin := curr[0]
-		for j := 1; j <= m; j++ {
-			cost := 1
-			if s1[i-1] == s2[j-1] {
-				cost = 0
-			}
-			v := prev[j] + 1
-			if curr[j-1]+1 < v {
-				v = curr[j-1] + 1
-			}
-			if prev[j-1]+cost < v {
-				v = prev[j-1] + cost
-			}
-			curr[j] = v
-			if v < rowMin {
-				rowMin = v
-			}
-		}
-		if rowMin > maxED {
-			return maxED + 1
-		}
-		prev, curr = curr, prev
-	}
-	return prev[m]
-}
-
-func Pattern2runes(Pattern int, params *Params) []rune {
-	res := make([]rune, params.PreviousNuc)
-	temp := Pattern
-	for i := 0; i < params.PreviousNuc; i++ {
-		res[params.PreviousNuc-1-i] = Int2Nuc(temp & 3)
-		temp = temp >> 2
-	}
-
-	return res
-}
-
 func Runes2Pattern(p []rune, params *Params) int {
 	res := 0
 	temp := 0
@@ -299,23 +191,23 @@ func Runes2Pattern(p []rune, params *Params) int {
 	return res
 }
 
-func decodeCoreSmallArchive(consensus []rune, Maxhypo int, EDmax int, maxPenaltyBuckets int, set *IDtobeDecodeSmallArchive, params *Params, initIDs []int) DecodeResult {
+func decodeCoreSmallArchive(consensus []rune, hmax int, EDmax int, maxPenaltyBuckets int, set *IDtobeDecodeSmallArchive, params *Params, initIDs []int) DecodeResult {
 	fn, ok := smallArchiveDecoders[params.DecodeFunction]
 	if !ok {
 		panic(linkErr("small archive", params))
 	}
-	return fn(consensus, Maxhypo, EDmax, maxPenaltyBuckets, set, params, initIDs)
+	return fn(consensus, hmax, EDmax, maxPenaltyBuckets, set, params, initIDs)
 }
 
-func Updateinfo_Singlethread(consensus []rune, Maxhypo int, EDmax int, maxPenaltyBuckets int, set *IDtobeDecodeSmallArchive, params *Params, initIDs []int) DecodeResult {
-	return decodeCoreSmallArchive(consensus, Maxhypo, EDmax, maxPenaltyBuckets, set, params, initIDs)
+func Updateinfo_Singlethread(consensus []rune, hmax int, EDmax int, maxPenaltyBuckets int, set *IDtobeDecodeSmallArchive, params *Params, initIDs []int) DecodeResult {
+	return decodeCoreSmallArchive(consensus, hmax, EDmax, maxPenaltyBuckets, set, params, initIDs)
 }
 
 // Decode_Parallel runs parallel decode over full Consensus; results live in set.ExistBlocks[BlockID].
 // Rows with set.RowDecodeDone[i] already true are skipped (no decode work).
 // Per-row success updates set.RowDecodeDone[i].
 // RS recovery is intentionally not performed here; it runs only after a decode round.
-func Decode_ParallelSmallArchive(Consensus []string, Maxhypo int, threads int, EDmax int, maxPenaltyBuckets int, set *IDtobeDecodeSmallArchive, params *Params) {
+func Decode_ParallelSmallArchive(Consensus []string, hmax int, threads int, EDmax int, maxPenaltyBuckets int, set *IDtobeDecodeSmallArchive, params *Params) {
 	blocknum := len(Consensus)
 	if blocknum == 0 {
 		return
@@ -339,7 +231,7 @@ func Decode_ParallelSmallArchive(Consensus []string, Maxhypo int, threads int, E
 		if set.RowDecodeDone[index].Load() {
 			return
 		}
-		result := Updateinfo_Singlethread([]rune(Consensus[index]), Maxhypo, EDmax, maxPenaltyBuckets, set, params, initIDs)
+		result := Updateinfo_Singlethread([]rune(Consensus[index]), hmax, EDmax, maxPenaltyBuckets, set, params, initIDs)
 		if !result.Success {
 			return
 		} else {

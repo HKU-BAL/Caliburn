@@ -280,16 +280,6 @@ func (s *SuspiciousSet) Err() error {
 	return s.err
 }
 
-func (s *SuspiciousSet) Contains(row int) bool {
-	if s == nil {
-		return false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, ok := s.records[row]
-	return ok
-}
-
 func (s *SuspiciousSet) Rows() map[int]struct{} {
 	out := make(map[int]struct{})
 	if s == nil {

@@ -31,12 +31,6 @@ import (
 	"sync"
 )
 
-var (
-	subRand = rand.New(rand.NewSource(1))
-	insRand = rand.New(rand.NewSource(2))
-	delRand = rand.New(rand.NewSource(3))
-)
-
 const (
 	seqLossSeedBase     = uint64(0xC0FFEE1234ABCDE0)
 	seqLossSeedMix      = uint64(0x0974006120100E08)
@@ -362,108 +356,8 @@ func DeterministicShuffleStrings(s []string, seed uint64) []string {
 	return out
 }
 
-func Substitutions(strand string) string {
-	runes := []rune(strand)
-	pos := subRand.Intn(len(strand))
-	base_Int := Nuc2Int(runes[pos])
-	base := (subRand.Intn(3) + base_Int + 1) & 3
-	runes[pos] = Int2Nuc(base)
-	return string(runes)
-}
-
-func Insertions(strand string) string {
-	pos := insRand.Intn(len(strand) + 1)
-	base := insRand.Intn(4)
-	runes := []rune(strand)
-	if pos == len(strand) {
-		runes = append(runes, Int2Nuc(base))
-	} else {
-		runes = append(runes[:pos], append([]rune{Int2Nuc(base)}, runes[pos:]...)...)
-	}
-
-	return string(runes)
-}
-
-func Deletions(strand string) string {
-	pos := delRand.Intn(len(strand))
-	runes := []rune(strand)
-	runes = append(runes[:pos], runes[pos+1:]...)
-	return string(runes)
-}
-
-func SplitThree(n int) ([]int, []int, []int) {
-	splitrand := rand.New(rand.NewSource(5))
-
-	nums := make([]int, n)
-	for i := range nums {
-		nums[i] = i
-	}
-	splitrand.Shuffle(n, func(i, j int) {
-		nums[i], nums[j] = nums[j], nums[i]
-	})
-
-	base := n / 3
-	remainder := n % 3
-	sizes := [3]int{base, base, base}
-	r := splitrand.Intn(3)
-
-	if remainder > 0 {
-		if remainder == 1 {
-			sizes[r] += 1
-		} else {
-			sizes[0] += 1
-			sizes[1] += 1
-			sizes[2] += 1
-			sizes[r] -= 1
-		}
-	}
-
-	offset := 0
-	set1 := nums[offset : offset+sizes[0]]
-	offset += sizes[0]
-	set2 := nums[offset : offset+sizes[1]]
-	offset += sizes[1]
-	set3 := nums[offset : offset+sizes[2]]
-
-	return set1, set2, set3
-}
-
-func AddErrorforseqs(s []string, errornum int) []string {
-	res := make([]string, len(s))
-	base_err := errornum / 3
-	reminder := errornum % 3
-	if reminder == 0 {
-		for i := 0; i < len(s); i++ {
-			res[i] = AddErrorWithFixNum(s[i], base_err, base_err, base_err)
-		}
-	} else if reminder == 1 {
-		set1, set2, set3 := SplitThree(len(s))
-		for i := 0; i < len(set1); i++ {
-			res[set1[i]] = AddErrorWithFixNum(s[set1[i]], base_err+1, base_err, base_err)
-		}
-		for i := 0; i < len(set2); i++ {
-			res[set2[i]] = AddErrorWithFixNum(s[set2[i]], base_err, base_err+1, base_err)
-		}
-		for i := 0; i < len(set3); i++ {
-			res[set3[i]] = AddErrorWithFixNum(s[set3[i]], base_err, base_err, base_err+1)
-		}
-	} else if reminder == 2 {
-		set1, set2, set3 := SplitThree(len(s))
-		for i := 0; i < len(set1); i++ {
-			res[set1[i]] = AddErrorWithFixNum(s[set1[i]], base_err, base_err+1, base_err+1)
-		}
-		for i := 0; i < len(set2); i++ {
-			res[set2[i]] = AddErrorWithFixNum(s[set2[i]], base_err+1, base_err, base_err+1)
-		}
-		for i := 0; i < len(set3); i++ {
-			res[set3[i]] = AddErrorWithFixNum(s[set3[i]], base_err+1, base_err+1, base_err)
-		}
-	}
-	return res
-}
-
 // insEvent records one insertion in sequential order: pos is the index in the string
-// before that insertion (length grows by 1 each time), matching Insertions().
+// before that insertion (length grows by 1 each time).
 type insEvent struct {
 	pos  int
 	base rune
@@ -535,10 +429,4 @@ func addErrorWithFixNum(s string, sub, del, ins int, subR, insR, delR *rand.Rand
 		buf = append(buf[:pos], buf[pos+1:]...)
 	}
 	return string(buf)
-}
-
-// AddErrorWithFixNum applies ins insertions, then sub substitutions, then del deletions,
-// using the package-global RNG streams (single-threaded / legacy consumption order).
-func AddErrorWithFixNum(s string, sub, del, ins int) string {
-	return addErrorWithFixNum(s, sub, del, ins, subRand, insRand, delRand)
 }

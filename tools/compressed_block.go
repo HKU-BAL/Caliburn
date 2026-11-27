@@ -115,14 +115,6 @@ func CompressBlock(b Block, params *Params) CompressedBlock {
 	}
 }
 
-func DecompressBlock(c CompressedBlock, params *Params) Block {
-	return Block{
-		BlockID: c.BlockID,
-		Payload: unpackWordsToPayloadSegs(c.PayloadWords, params),
-		Hash:    nil,
-	}
-}
-
 // DecompressBlockPayloadOnly restores BlockID and payload only.
 // Use this on hot paths that do not consume hash (e.g. RS recovery pre-processing).
 func DecompressBlockPayloadOnly(c CompressedBlock, params *Params) Block {

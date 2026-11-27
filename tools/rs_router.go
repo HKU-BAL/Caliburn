@@ -32,10 +32,6 @@ import (
 	"fmt"
 )
 
-func defaultRSCode() string {
-	return "rs-8"
-}
-
 const defaultRSMaxPackageNum = 255
 const defaultRSCodeLen = 8
 const rs14MaxPackageNum = rs14.DefaultNSize
@@ -145,42 +141,11 @@ func addParityFlatByParams(content []byte, bytesPerStrand, suppseq int, params *
 	}
 }
 
-// recoverPackageColumnsByParams routes package-column RS decode by params.RSCode.
-func recoverPackageColumnsByParams(strands [][]byte, erasures []int, suppseq int, params *Params) ([][]byte, bool) {
-	switch normalizeRSCode(params.RSCode) {
-	case "rs-8":
-		requireByteCodeLen(params, "recoverPackageColumnsByParams")
-		return rs8.RecoverPackageColumns(strands, erasures, suppseq)
-	default:
-		panic("unsupported RSCode: " + params.RSCode)
-	}
-}
-
-func flattenStrandsByParams(strands [][]byte, params *Params) []byte {
-	switch normalizeRSCode(params.RSCode) {
-	case "rs-8":
-		requireByteCodeLen(params, "flattenStrandsByParams")
-		return rs8.FlattenStrands(strands)
-	default:
-		panic("unsupported RSCode: " + params.RSCode)
-	}
-}
-
 func recoverPackageFlatByParams(flat []byte, bytesPerStrand int, erasures []int, suppseq int, params *Params) ([]byte, bool) {
 	switch normalizeRSCode(params.RSCode) {
 	case "rs-8":
 		requireByteCodeLen(params, "recoverPackageFlatByParams")
 		return rs8.RecoverPackageFlat(flat, bytesPerStrand, erasures, suppseq)
-	default:
-		panic("unsupported RSCode: " + params.RSCode)
-	}
-}
-
-func recoverPackagesFlatByParams(bytes []byte, bytesPerStrand, suppseq, blockNum int, exist []bool, cutoff bool, params *Params) ([]byte, bool, []bool, int) {
-	switch normalizeRSCode(params.RSCode) {
-	case "rs-8":
-		requireByteCodeLen(params, "recoverPackagesFlatByParams")
-		return rs8.RecoverPackagesFlat(bytes, bytesPerStrand, suppseq, blockNum, exist, cutoff)
 	default:
 		panic("unsupported RSCode: " + params.RSCode)
 	}
@@ -197,15 +162,6 @@ func bytesPerStrandByParams(payloadBits int, params *Params, context string) int
 	default:
 		panic("unsupported RSCode: " + params.RSCode)
 	}
-}
-
-// addParityContentByParams applies RS parity on flat content using payload bit width from params.
-func addParityContentByParams(content []byte, payloadBits int, suppseq int, params *Params) []byte {
-	if normalizeRSCode(params.RSCode) == "rs-14" {
-		panic("addParityContentByParams is byte-path only; use addParityBitsByParams for rs-14")
-	}
-	bytesPerStrand := bytesPerStrandByParams(payloadBits, params, "addParityContentByParams")
-	return addParityFlatByParams(content, bytesPerStrand, suppseq, params)
 }
 
 // recoverPackageBitsByParams decodes one package from packed block bits.
@@ -227,28 +183,6 @@ func recoverPackageBitsByParams(packageBits []int, payloadBits int, erasures []i
 			return nil, false
 		}
 		return uint14SymbolsToBits(recoveredFlat), true
-	default:
-		panic("unsupported RSCode: " + params.RSCode)
-	}
-}
-
-// recoverPackagesBitsByParams decodes all packages from packed block bits.
-func recoverPackagesBitsByParams(bits []int, payloadBits int, suppseq, blockNum int, exist []bool, cutoff bool, params *Params) ([]int, bool, []bool, int) {
-	switch normalizeRSCode(params.RSCode) {
-	case "rs-8":
-		bytesPerStrand := bytesPerStrandByParams(payloadBits, params, "recoverPackagesBitsByParams")
-		flat := Bits2Bytes(bits)
-		recoveredFlat, allRecovered, packageRecovered, recoveredCount := recoverPackagesFlatByParams(
-			flat, bytesPerStrand, suppseq, blockNum, exist, cutoff, params,
-		)
-		return Bytes2Bits(recoveredFlat), allRecovered, packageRecovered, recoveredCount
-	case "rs-14":
-		symbolsPerStrand := symbolsPerStrandByBits(payloadBits, params, "recoverPackagesBitsByParams")
-		flat := bitsToUint14Symbols(bits, false)
-		recoveredFlat, allRecovered, packageRecovered, recoveredCount := rs14.RecoverPackagesFlat(
-			flat, symbolsPerStrand, suppseq, blockNum, exist, cutoff,
-		)
-		return uint14SymbolsToBits(recoveredFlat), allRecovered, packageRecovered, recoveredCount
 	default:
 		panic("unsupported RSCode: " + params.RSCode)
 	}

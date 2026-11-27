@@ -25,22 +25,6 @@
 // SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 package tools
 
-import (
-	"encoding/binary"
-)
-
-func IntToBytes(n int) []byte {
-	b := make([]byte, 8)
-	binary.LittleEndian.PutUint64(b, uint64(n))
-	return b
-}
-
-func PadBytes(b []byte, desiredLength int) []byte {
-	paddedBytes := make([]byte, desiredLength-len(b))
-	b = append(b, paddedBytes...)
-	return b
-}
-
 func UnpackPayloadToFlatSmallArchive(payload []int, params *Params) []int {
 	flat := make([]int, params.PayloadLen)
 	offset := 0
@@ -50,56 +34,6 @@ func UnpackPayloadToFlatSmallArchive(payload []int, params *Params) []int {
 		offset += params.PayloadLenSet[i]
 	}
 	return flat
-}
-
-// PrefixPayloadSegsPackedUint64 returns one uint64 per payload segment 1..upto.
-// payload is already packed (one int per segment).
-func PrefixPayloadSegsPackedUint64(payload []int, upto int, params *Params) []uint64 {
-	if upto <= 0 {
-		return nil
-	}
-	out := make([]uint64, upto)
-	for i := 1; i <= upto && i < len(params.PayloadLenSet); i++ {
-		if i < len(payload) {
-			out[i-1] = uint64(payload[i])
-		}
-	}
-	return out
-}
-
-// AllPayloadSegsPackedUint64 returns one uint64 per payload segment 0..n-1.
-// payload is already packed (one int per segment).
-func AllPayloadSegsPackedUint64(payload []int, params *Params) []uint64 {
-	n := len(params.PayloadLenSet)
-	out := make([]uint64, n)
-	for i := 0; i < n && i < len(payload); i++ {
-		out[i] = uint64(payload[i])
-	}
-	return out
-}
-
-// PackPayloadAll packs all payload segments (global indices 0..n-1) into compact uint64 words.
-// segs[i] is the packed value of payload segment i.
-func PackPayloadAll(segs []uint64, n int, params *Params) []uint64 {
-	out := make([]uint64, params.PackedPayloadWordCount)
-	for i := 0; i < n && i < len(params.PayloadPackWord); i++ {
-		out[params.PayloadPackWord[i]] |= segs[i] << uint(params.PayloadPackShift[i])
-	}
-	return out
-}
-
-// PackPayloadPrefix packs payload segments 1..count (global indices) into compact uint64 words.
-// segs[0] corresponds to global segment 1, segs[1] to global segment 2, etc.
-func PackPayloadPrefix(segs []uint64, count int, params *Params) []uint64 {
-	out := make([]uint64, params.PackedPayloadWordCount)
-	for i := 0; i < count && i < len(segs); i++ {
-		gi := i + 1
-		if gi >= len(params.PayloadPackWord) {
-			break
-		}
-		out[params.PayloadPackWord[gi]] |= segs[i] << uint(params.PayloadPackShift[gi])
-	}
-	return out
 }
 
 // hashSalt packs the non-path inputs that distinguish two hash checkpoints with the same

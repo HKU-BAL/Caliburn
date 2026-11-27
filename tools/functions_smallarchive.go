@@ -28,7 +28,6 @@ package tools
 import (
 	"bufio"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 	"sync"
@@ -151,10 +150,6 @@ func EncodeFileSmallArchive(inputfile string, outputpath string, params *Params,
 	}
 	fmt.Printf("  Output:           %s\n", Origin_Name)
 	fmt.Println("============================================")
-}
-
-func AddNoiseSmallArchive(filepath string, Delrate, Insrate, ErrorRate, LossRate float64, threads int) {
-	AddNoiseSmallArchiveWithMode(filepath, Delrate, Insrate, ErrorRate, LossRate, threads, "per-seq-random")
 }
 
 func AddNoiseSmallArchiveWithMode(filepath string, Delrate, Insrate, ErrorRate, LossRate float64, threads int, mode string) {
@@ -402,44 +397,7 @@ func countRowDecodeDoneSmallArchive(set *IDtobeDecodeSmallArchive) int {
 // 	}
 // }
 
-func FirstDecodeSmallArchive(filepath string, threads int, Wmax int, EDmax int, params *Params) (int, int) {
-
-	set := &IDtobeDecodeSmallArchive{}
-
-	_, Error_Name := Genfilename(filepath)
-
-	err_seqs := ReadFastaRaw(Error_Name)
-	meta, _ := LoadDecodeMeta(DecodeMetaFile(filepath))
-	blocknum := meta.BlockNum
-	rowDone := loadLocalRowDone(filepath, len(err_seqs))
-	set.Init(blocknum, len(err_seqs), params, meta.PkgRecovered, rowDone)
-
-	maxPenaltyBuckets := 0
-	if len(params.DecodePenaltyBucketK) > 0 {
-		maxPenaltyBuckets = params.DecodePenaltyBucketK[0]
-	}
-
-	seq0 := countRowDecodeDoneSmallArchive(set)
-	blocks0 := len(GatherBlocksFromSet(set, blocknum))
-
-	now := time.Now()
-	Decode_ParallelSmallArchive(err_seqs, Wmax, threads, EDmax, maxPenaltyBuckets, set, params)
-	decodeTime := time.Since(now)
-
-	blocksToSave := GatherBlocksFromSet(set, blocknum)
-	seq1 := countRowDecodeDoneSmallArchive(set)
-	blocks1 := len(blocksToSave)
-	SaveBlocks(blocksToSave, LocalBlocksFile(filepath))
-
-	persistSmallArchiveDecodeProgress(filepath, meta, set)
-
-	fmt.Printf("  Decode: seqs %d -> %d / %d, blocks %d -> %d\n", seq0, seq1, len(err_seqs), blocks0, blocks1)
-	fmt.Printf("  Decode total:     %s\n", decodeTime)
-
-	return AnalysisFailure(set, filepath, params)
-}
-
-func DealWithErrorSmallArchive(filepath string, threads int, Wmax int, EDmax int, maxPenaltyBuckets int, params *Params, suspicious *SuspiciousSet) (int, int) {
+func DealWithErrorSmallArchive(filepath string, threads int, Hmax int, EDmax int, maxPenaltyBuckets int, params *Params, suspicious *SuspiciousSet) (int, int) {
 	_, Error_Name := Genfilename(filepath)
 
 	meta, _ := LoadDecodeMeta(DecodeMetaFile(filepath))
@@ -466,7 +424,7 @@ func DealWithErrorSmallArchive(filepath string, threads int, Wmax int, EDmax int
 	blocks0 := len(GatherBlocksFromSet(set, blocknum))
 
 	now := time.Now()
-	Decode_ParallelSmallArchive(err_seqs, Wmax, threads, EDmax, maxPenaltyBuckets, set, params)
+	Decode_ParallelSmallArchive(err_seqs, Hmax, threads, EDmax, maxPenaltyBuckets, set, params)
 	decodeTime := time.Since(now)
 
 	blocksToSave := GatherBlocksFromSet(set, blocknum)
@@ -518,30 +476,29 @@ func resolveSuspiciousSmallArchive(filepath string, params *Params, suspicious *
 
 func DecodeWithEDmaxSmallArchive(filepath string, threads int, params *Params) {
 	totalStart := time.Now()
+	threads = max(threads, 1)
 
-	decodeWmax := params.DecodeWmax
+	decodeHmax := params.DecodeHmax
 	decodeEDmax := params.DecodeEDmax
 	decodeBucketK := params.DecodePenaltyBucketK
 
-	numRounds := len(decodeWmax)
+	numRounds := len(decodeHmax)
 	afterRoundRSSchedule := params.AfterRoundRSSchedule
 	rsThSched := params.RSMissingThresholdRound
 
 	type roundConfig struct {
 		Name    string
-		Wmax    int
+		Hmax    int
 		EDmax   int
 		BucketK int
-		Threads int
 	}
 	rounds := make([]roundConfig, numRounds)
 	for i := 0; i < numRounds; i++ {
 		rounds[i] = roundConfig{
 			Name:    fmt.Sprintf("Round %d", i+1),
-			Wmax:    decodeWmax[i],
+			Hmax:    decodeHmax[i],
 			EDmax:   decodeEDmax[i],
 			BucketK: decodeBucketK[i],
-			Threads: RoundThreadCount(threads, params.DecodeThreads, i),
 		}
 	}
 
@@ -555,9 +512,9 @@ func DecodeWithEDmaxSmallArchive(filepath string, threads int, params *Params) {
 		suspicious = NewSuspiciousSet()
 	}
 	for ri, r := range rounds {
-		fmt.Printf("──── %s (Wmax=%d, EDmax=%d, BucketK=%d, Threads=%d) ────\n", r.Name, r.Wmax, r.EDmax, r.BucketK, r.Threads)
+		fmt.Printf("──── %s (Hmax=%d, EDmax=%d, BucketK=%d, Threads=%d) ────\n", r.Name, r.Hmax, r.EDmax, r.BucketK, threads)
 		roundStart := time.Now()
-		fail, _ = DealWithErrorSmallArchive(filepath, r.Threads, r.Wmax, r.EDmax, r.BucketK, params, suspicious)
+		fail, _ = DealWithErrorSmallArchive(filepath, threads, r.Hmax, r.EDmax, r.BucketK, params, suspicious)
 
 		if suspicious != nil {
 			passes := 1
@@ -572,7 +529,7 @@ func DecodeWithEDmaxSmallArchive(filepath string, threads int, params *Params) {
 				stats.Filled, stats.Forced, stats.Reset, stats.Remaining, passes)
 		}
 		if params.Suppseq > 0 && afterRoundRSSchedule[ri] {
-			afterRoundRSSmallArchive(filepath, r.Threads, params, rsThSched[ri])
+			afterRoundRSSmallArchive(filepath, threads, params, rsThSched[ri])
 			fail = missingBlockSlotsFromDisk(filepath)
 		}
 
@@ -618,112 +575,6 @@ func Analysis(filepath string, params *Params) {
 	} else {
 		fmt.Println("  Mistaken/Correct/Precision/Data recovery: skipped (DecodeMeta.inputPath empty)")
 	}
-}
-
-func forEachTruthBlockLocal(inputPath string, fileLen int, params *Params, fn func(Block) bool) error {
-	in, err := os.Open(inputPath)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-
-	dataPerPkg := params.MaxpackageNum - params.Suppseq
-	if dataPerPkg <= 0 {
-		dataPerPkg = 1
-	}
-	pkgDataBits := dataPerPkg * params.PayloadLen
-	pkgDataBytes := pkgDataBits / 8
-	if pkgDataBytes <= 0 {
-		pkgDataBytes = 1 << 20
-	}
-	chunkBytes := pkgDataBytes * 256
-	if chunkBytes <= 0 {
-		chunkBytes = 1 << 20
-	}
-
-	buf := make([]byte, chunkBytes)
-	blockBase := 0
-	readTotal := 0
-	for {
-		n, rerr := in.Read(buf)
-		if n > 0 {
-			if fileLen > 0 {
-				remain := fileLen - readTotal
-				if remain <= 0 {
-					break
-				}
-				if n > remain {
-					n = remain
-				}
-			}
-			if n > 0 {
-				bits := Bytes2Bits(buf[:n])
-				if params.Suppseq > 0 {
-					bits = addParityBitsByParams(bits, params.PayloadLen, params.Suppseq, params)
-				}
-				blocks := BitsintoBlocksWithBaseSmallArchive(bits, params, blockBase)
-				for _, b := range blocks {
-					if !fn(b) {
-						return nil
-					}
-				}
-				blockBase += len(blocks)
-				readTotal += n
-			}
-		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			return rerr
-		}
-	}
-	return nil
-}
-
-// EditDistance calculates the edit distance (Levenshtein distance) between two strings
-func EditDistance(s1, s2 string) int {
-	if len(s1) == 0 {
-		return len(s2)
-	}
-	if len(s2) == 0 {
-		return len(s1)
-	}
-
-	// Use a 2D slice for DP
-	dp := make([][]int, len(s1)+1)
-	for i := 0; i <= len(s1); i++ {
-		dp[i] = make([]int, len(s2)+1)
-		dp[i][0] = i
-	}
-	for j := 0; j <= len(s2); j++ {
-		dp[0][j] = j
-	}
-
-	for i := 1; i <= len(s1); i++ {
-		for j := 1; j <= len(s2); j++ {
-			cost := 1
-			if s1[i-1] == s2[j-1] {
-				cost = 0
-			}
-			dp[i][j] = minInt(dp[i-1][j]+1, dp[i][j-1]+1, dp[i-1][j-1]+cost)
-		}
-	}
-
-	return dp[len(s1)][len(s2)]
-}
-
-func minInt(a, b, c int) int {
-	if a < b {
-		if a < c {
-			return a
-		}
-		return c
-	}
-	if b < c {
-		return b
-	}
-	return c
 }
 
 func formatBoolSlice(v []bool) string {

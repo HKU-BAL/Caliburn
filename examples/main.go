@@ -51,7 +51,7 @@ func main() {
 	Subrate_ := flag.Float64("sub", 0.01, "Substitution Error Rate")
 	Insrate_ := flag.Float64("ins", 0.01, "Insertion Error Rate")
 	Delrate_ := flag.Float64("del", 0.01, "Deletion Error Rate")
-	Action_ := flag.String("action", "Encode", "Encode, AddNoise, Decode, AddrEval, Analysis or Reconstruction")
+	Action_ := flag.String("action", "Encode", "Encode, AddNoise, Decode, Analysis or Reconstruction")
 	FilePath_ := flag.String("filepath", "../files/The Ugly Duckling", "File to be encoded")
 	threads_ := flag.Int("threads", 1, "Parallel workers (default-mode Encode/AddNoise: one part each; Decode: per consensus)")
 	Loss_ := flag.Float64("loss", 0, "Proportion of loss sequences")
@@ -115,7 +115,7 @@ func main() {
 			}
 		}
 
-	case "Decode", "Analysis", "Reconstruction", "AddrEval":
+	case "Decode", "Analysis", "Reconstruction":
 		meta, err := tools.LoadDecodeMeta(tools.DecodeMetaFile(defaultDataPath))
 		if err != nil {
 			fmt.Printf("Load DecodeMeta: %v\n", err)
@@ -195,17 +195,17 @@ func main() {
 	if action == "Decode" {
 		fmt.Printf("  Threads:         %d\n", threads)
 		fmt.Printf("  SaveEachRound:   %v\n", *saveEachRound_)
-		decodeWmax := params.DecodeWmax
+		decodeHmax := params.DecodeHmax
 		decodeEDmax := params.DecodeEDmax
 		decodeBucketK := params.DecodePenaltyBucketK
-		numRounds := len(decodeWmax)
+		numRounds := len(decodeHmax)
 		afterRS := params.AfterRoundRSSchedule
-		wmaxStr := ""
-		for i, v := range decodeWmax {
+		hmaxStr := ""
+		for i, v := range decodeHmax {
 			if i > 0 {
-				wmaxStr += ", "
+				hmaxStr += ", "
 			}
-			wmaxStr += fmt.Sprintf("%d", v)
+			hmaxStr += fmt.Sprintf("%d", v)
 		}
 		edmaxStr := ""
 		for i, v := range decodeEDmax {
@@ -217,10 +217,9 @@ func main() {
 		fmt.Printf("  PoW:             %v\n", params.PoW)
 		fmt.Printf("  KeepSuspicious:  %v\n", params.KeepSuspicious)
 		fmt.Printf("  Decode Rounds:   %d rounds\n", numRounds)
-		fmt.Printf("    Wmax:  [%s]\n", wmaxStr)
+		fmt.Printf("    Hmax:  [%s]\n", hmaxStr)
 		fmt.Printf("    EDmax: [%s]\n", edmaxStr)
 		fmt.Printf("    BucketK: %v\n", decodeBucketK)
-		fmt.Printf("    Threads: %v\n", params.DecodeThreads)
 		fmt.Printf("    After RS: %v\n", afterRS)
 	}
 	fmt.Println("================================================")
@@ -247,12 +246,6 @@ func main() {
 		} else {
 			tools.DecodeWithEDmaxSmallArchive(dataPath, threads, &params)
 		}
-	} else if action == "AddrEval" {
-		if !defaultMode {
-			fmt.Println("AddrEval supports default-mode presets only (AddrHighBits > 0).")
-			return
-		}
-		tools.AddrEval(dataPath, threads, &params)
 	} else if action == "Analysis" {
 		tools.Analysis(dataPath, &params)
 	} else if action == "Reconstruction" {
