@@ -1,24 +1,21 @@
-# Caliburn
-
-Caliburn codec for practical DNA storage at gigabyte-scale.
+# Caliburn codec enables practical gigabyte-scale DNA data storage
 
 Contact: Ruibang Luo, Jingcheng Zhang  
 Email: {rbluo,zhangjc}@cs.hku.hk
 
-## Introduction
+School of Computing and Data Science, The University of Hong Kong
 
-Caliburn is a DNA storage codec for practical gigabyte-scale archives. As file size grows, lossless recovery is limited by address assignment: each molecule must be placed at the correct address, and a wrong address both erases the right slot and can corrupt another segment. Caliburn removes this bottleneck by accepting an address only when repeated hash signatures all match, then using a Reed–Solomon outer code to recover lost or heavily damaged sequences.
+## Abstract
 
-We ran our tests on an Intel Core Ultra 7 270K Plus with 24 cores, 24 hardware threads, and 64 GB of memory. On this system, Caliburn reconstructs a 4 GB archive without loss within 6 hours at a 10% base error rate, 1× coverage, and 1% sequence loss.
+DNA has emerged as a promising archival storage medium for its high information density and durability. Realizing this potential requires scaling DNA storage to gigabyte-scale archives and beyond. However, maintaining reliable error correction and lossless archive reconstruction becomes increasingly challenging as archive size increases. Here we present Caliburn, a DNA storage codec designed for practical gigabyte-scale archives. We identify the decline in address recovery precision with growing archive size as a key bottleneck. To overcome this limitation, Caliburn introduces address-prioritized unequal error protection. At an overall error rate of 10%, this strategy reduces the address misassignment rate to 0.0002% for archives of 64 MB and above, which is more than 9,000-fold lower than the payload mistaken rate. Under these conditions, with 1× coverage and 1% sequence loss, simulations show that Caliburn achieves lossless reconstruction of a 4-GB archive within 6 hours on a personal computer. In our benchmark, Caliburn reliably recovered archives over 60-fold larger than those recovered by existing codecs. By maintaining stable error-correction performance from kilobyte to gigabyte scales, Caliburn shows that prioritizing address reliability over uniform error protection is key to scalable DNA storage.
 
 ## Contents
 
-- [Introduction](#introduction)
+- [Abstract](#abstract)
 - [File tree](#file-tree)
 - [Installation](#installation)
 - [Quick start](#quick-start)
-- [256 KB recovery test](#256-kb-recovery-test)
-- [Presets and flags](#presets-and-flags)
+- [Presets and options](#presets-and-options)
 - [Output layout](#output-layout)
 - [License](#license)
 
@@ -29,7 +26,6 @@ Caliburn
 ├── examples
 │   └── main.go          # Command-line entry point
 ├── files
-│   ├── The Ugly Duckling.txt
 │   └── generate_random_file.py
 ├── tools
 │   ├── encode.go        # Strand encoding
@@ -62,53 +58,34 @@ Run the commands below from `examples`. The program writes to `../output` relati
 
 ## Quick start
 
-List the presets, encode the sample text, add 1% substitution, insertion, and deletion, then decode and verify the rebuilt file.
+Use the Python 3 script to generate a random input file. Enter the desired size in bytes or with a unit suffix such as `KB`, `MB`, or `GB`.
 
 ```bash
+read -r -p "Random file size: " file_size
+python3 ../files/generate_random_file.py ../files/random.bin "$file_size"
 ./caliburn -preset list
-./caliburn -action Encode -preset L110D29 -threads 4 -filepath "../files/The Ugly Duckling.txt"
-./caliburn -action AddNoise -threads 4 -sub 0.01 -ins 0.01 -del 0.01 -loss 0
+./caliburn -action Encode -preset L110D29 -threads 4 -filepath ../files/random.bin
+./caliburn -action AddNoise -threads 4
 ./caliburn -action Decode -threads 4
 ./caliburn -action Analysis
 ./caliburn -action Reconstruction
-cmp "../files/The Ugly Duckling.txt" ../output/ReconstructedFile
+cmp ../files/random.bin ../output/ReconstructedFile
 ```
+
+`cmp` exits silently when the reconstructed file matches the input.
 
 `Encode` requires `-preset`. Later actions read `../output/DecodeMeta` and do not take a preset on the command line.
 
 `go run .` from `examples` is equivalent to the built `./caliburn` binary.
 
-## 256 KB recovery test
+## Presets and options
 
-Use Python 3 to generate a 256 KB random file (256,000 bytes). This run uses the default `L110D29` decoder with 8% substitution, 0.1% insertion, 0.1% deletion, and 2% strand loss.
+Built-in presets provide default encoding and decoding parameters. To customize a preset, edit [tools/paramslist.go](tools/paramslist.go) and rebuild.
 
-```bash
-python3 ../files/generate_random_file.py ../files/random-256KB.bin 256KB
-./caliburn -action Encode -preset L110D29 -threads 24 -filepath ../files/random-256KB.bin
-./caliburn -action AddNoise -threads 24 -sub 0.08 -ins 0.001 -del 0.001 -loss 0.02
-./caliburn -action Decode -threads 24
-./caliburn -action Analysis
-./caliburn -action Reconstruction
-cmp ../files/random-256KB.bin ../output/ReconstructedFile
-```
-
-In one run with 24 workers, the default decoder recovered the file in a single round at `Hmax=100` in 2.16 seconds. The reconstructed file matched the input byte for byte.
-
-For the 15% substitution test, set `PoW` and `KeepSuspicious` to `true` in the `L110D29` entry of [tools/paramslist.go](tools/paramslist.go), rebuild, and run the example with `-sub 0.15`. In one run with 24 workers, decoding finished after round 2 in 5.34 seconds. Reed–Solomon recovery filled the remaining 6,801 blocks across four packages, and the reconstructed file matched the input byte for byte.
-
-## Presets and flags
-
-| Preset | Length (nt) | Raw density (bits/nt) | Mode | PoW | KeepSuspicious | Max decode rounds | RS strands per package |
-| --- | ---: | ---: | --- | --- | --- | ---: | ---: |
-| `L200D50` | 200 | 0.56 | Normal | On | On | 5 | 1,755 |
-| `L110D29` | 110 | 0.38 | Normal | Off | Off | 1 | 4,000 |
-| `L100D50SmallArchiveFor16KBLowIndel` | 100 | 0.56 | Small Archive | On | On | 8 | 274 |
-| `1KB` | 110 | 0.38 | Normal | Off | Off | 1 | 62 |
-| `4KB` | 110 | 0.38 | Normal | Off | Off | 1 | 246 |
-| `16KB` | 110 | 0.38 | Normal | Off | Off | 1 | 985 |
-| `64KB` | 110 | 0.38 | Normal | Off | Off | 1 | 3,938 |
-
-`Hmax` is the per-round threshold for retaining candidate hypotheses during decoder pruning. Proof-of-work (PoW) enables the full preset schedule, with increasing `Hmax` in later rounds. A preset with PoW off runs only the first round. `KeepSuspicious` retains results with multiple candidate addresses for resolution at the end of the round. Decoding stops early when all blocks are filled.
+- `Hmax` controls how many candidate hypotheses the decoder tries to retain when pruning.
+- `MaxIndel` limits the combined number of insertions and deletions in a candidate decoding path. The default presets assume that the error profile is known to have a low indel rate. To allow more indels, raise `MaxIndel` in the preset or set it to a negative value such as `-1` to disable indel-count pruning.
+- `PoW` enables the full decode schedule, with larger `Hmax` values in later rounds. With PoW off, the decoder runs only the first round. Decoding stops early when all blocks are filled.
+- `KeepSuspicious` retains results with multiple candidate addresses for resolution at the end of each round.
 
 Later PoW rounds use more memory per decoding worker as `Hmax` increases. If memory is limited, lower `-threads` before attempting those rounds. The worker limit applies to all rounds in a single invocation. In Normal mode, use `-save_each_round` to save progress after each round. To continue with fewer workers, run `./caliburn -action Decode -threads 8 -save_each_round` from the same `examples` directory to reuse the saved progress in `../output`.
 
@@ -116,16 +93,18 @@ Normal mode stores a global address in the payload. Small Archive mode uses loca
 
 The `1KB`, `4KB`, `16KB`, and `64KB` presets are test-only variants that use the same encoding scheme as `L110D29`. The Small Archive preset is for stress testing.
 
-| Flag | Meaning |
-| --- | --- |
-| `-action` | `Encode`, `AddNoise`, `Decode`, `Analysis`, or `Reconstruction` |
-| `-preset` | Preset name. `list` prints the table. Required for `Encode` |
-| `-filepath` | Input file for `Encode` |
-| `-threads` | Worker limit for `Encode`, `AddNoise`, and `Decode`. Every decode round uses the same limit. Default `1` |
-| `-sub`, `-ins`, `-del` | Substitution, insertion, and deletion rates for `AddNoise`, each defaulting to `0.01` (1%) |
-| `-loss` | Fraction of strands dropped by `AddNoise`, default `0` |
-| `-noise_mode` | `per-seq-random` (default) or `random` |
-| `-save_each_round` | Write blocks and metadata after every round in Normal-mode decoding |
+### Command-line options
+
+- `-action` selects a step. `Encode` converts a file to DNA strands, `AddNoise` simulates read errors and strand loss, `Decode` recovers blocks, `Analysis` reports recovery statistics, and `Reconstruction` writes the recovered file. The default action is `Encode`.
+- `-preset` selects the built-in defaults for `Encode`. Run `./caliburn -preset list` to see the available presets and their current values.
+- `-filepath` specifies the file to encode.
+- `-threads` sets the worker limit for `Encode`, `AddNoise`, and `Decode`. Every decode round uses the same limit. The default is `1`.
+- `-sub` sets the substitution rate for `AddNoise`. The default is `0.048` (4.8%).
+- `-ins` and `-del` set the insertion and deletion rates for `AddNoise`. Both default to `0.001` (0.1%).
+- `-loss` sets the probability that `AddNoise` drops a strand. The default is `0`.
+- `-noise_mode` selects the error model. `per-seq-random` (default) uses bounded error counts per strand. `random` samples errors at individual positions.
+- `-save_each_round` saves blocks and decode progress after each round in Normal mode.
+- `-suppseq` is a deprecated compatibility flag. Set `Suppseq` in the preset to choose the number of Reed–Solomon parity strands per package.
 
 ## Output layout
 
@@ -145,6 +124,4 @@ output/
 
 ## License
 
-Copyright (c) 2026, The University of Hong Kong, Department of Computer Science.
-
-Caliburn is released under the BSD 3-Clause License. See [LICENSE](LICENSE).
+Caliburn is released under the BSD 3-Clause License. See [LICENSE](LICENSE) for the copyright notice and license terms.

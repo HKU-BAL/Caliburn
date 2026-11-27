@@ -48,9 +48,9 @@ const defaultDataPath = "../output"
 func main() {
 
 	preset_ := flag.String("preset", "", "Parameter preset name (e.g. L100D80). Use -preset list to show all.")
-	Subrate_ := flag.Float64("sub", 0.01, "Substitution Error Rate")
-	Insrate_ := flag.Float64("ins", 0.01, "Insertion Error Rate")
-	Delrate_ := flag.Float64("del", 0.01, "Deletion Error Rate")
+	Subrate_ := flag.Float64("sub", 0.048, "Substitution Error Rate")
+	Insrate_ := flag.Float64("ins", 0.001, "Insertion Error Rate")
+	Delrate_ := flag.Float64("del", 0.001, "Deletion Error Rate")
 	Action_ := flag.String("action", "Encode", "Encode, AddNoise, Decode, Analysis or Reconstruction")
 	FilePath_ := flag.String("filepath", "../files/The Ugly Duckling", "File to be encoded")
 	threads_ := flag.Int("threads", 1, "Parallel workers (default-mode Encode/AddNoise: one part each; Decode: per consensus)")
