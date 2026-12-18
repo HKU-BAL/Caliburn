@@ -78,6 +78,40 @@ cmp ../files/random.bin ../output/ReconstructedFile
 
 `go run .` from `examples` is equivalent to the built `./caliburn` binary.
 
+### Sample output
+
+For a `1MB` random file, the quick start above took about 44 seconds on an Intel Core i5-12600KF (`L110D29`, `-threads 4`). `cmp` confirmed that the reconstructed file matched the input byte for byte.
+
+```text
+generated: ../files/random.bin (1000000 bytes)
+...
+  Total strands:    254477
+...
+  Error rates:       sub=4.80% ins=0.10% del=0.10% (total=5.00%)
+...
+  [After-round RS] decoded blocks: 249382 -> 254477 (+5095)
+  Round time:       34.467167684s
+  All blocks filled, skipping remaining rounds.
+...
+============== Analysis ==============
+  Total blocks:       254477
+  Decoded blocks:     254477
+  Missing block slots: 0
+  Recall:             1.000000 (decoded / total)
+  Mistaken blocks:    0
+  Correct blocks:     254477
+  Precision:          1.000000 (correct / decoded)
+  Data recovery:      1.000000 (correct / total)
+...
+============= Reconstruction ==============
+  Total blocks:     254477
+  Loaded blocks:    254477
+  Part workers:     16
+  Raw output:       1000005 bytes
+  Trimmed output:   1000000 bytes
+  Output file:      ../output/ReconstructedFile
+```
+
 ## Presets and options
 
 Built-in presets provide default encoding and decoding parameters. To customize a preset, edit [tools/paramslist.go](tools/paramslist.go) and rebuild.
