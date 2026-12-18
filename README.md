@@ -56,6 +56,28 @@ go build -o caliburn .
 
 Run the commands below from `examples`. The program writes to `../output` relative to that directory. Use a fresh output directory for each independent run. If `../output` already exists, move it aside before starting a new run.
 
+### Sample build output
+
+`go build` is silent on success by default. The `-v` flag lists the packages Go compiles. This excerpt shows the end of a build with an empty Go build cache.
+
+```console
+$ time -p go build -v -o caliburn .
+...
+Caliburn/tools
+Caliburn/tools/word1_dedup2
+Caliburn/tools/word1_dedup2_smallarchive
+Caliburn/tools/word2_dedup2
+Caliburn/tools/word2_dedup2_smallarchive
+Caliburn/tools/word3_dedup3
+Caliburn/tools/word3_dedup3_smallarchive
+Caliburn/examples
+real 2.59
+user 9.44
+sys 1.26
+```
+
+The build took **2.59 seconds** (`real`) on an Intel Core i5-12600KF with Go 1.23.10 on Linux (amd64).
+
 ## Quick start
 
 Use the Python 3 script to generate a random input file. Enter the desired size in bytes or with a unit suffix such as `KB`, `MB`, or `GB`. You can also pass an existing file to `Encode` with `-filepath`.
